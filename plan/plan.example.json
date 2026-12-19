@@ -1,0 +1,403 @@
+{
+  "schemaVersion": "1.0",
+  "planId": "workshop_cctv_15s",
+  "revision": 1,
+  "createdAt": "2026-12-18T08:30:00+08:00",
+  "inputs": [
+    {
+      "id": "in_event",
+      "kind": "video",
+      "role": "event-reference",
+      "path": "02_事故原片/车间机床监控.mp4",
+      "durationSec": 50.13,
+      "fps": 25,
+      "resolution": [1278, 718],
+      "notes": "固定高位俯拍，无切镜、无运镜。画面上方有监控日期与时钟。音轨为连续电子舞曲，未辨认出对白或可用于判断事故时点的独立机械声。"
+    },
+    {
+      "id": "in_breakdown",
+      "kind": "document",
+      "role": "breakdown",
+      "path": "03_拆解与制作资料/车间机床监控三维复刻拆解.md",
+      "notes": "人工拆解结论，含原片时间线、资产清单和无法确认项。"
+    },
+    {
+      "id": "in_timeline",
+      "kind": "document",
+      "role": "breakdown",
+      "path": "03_拆解与制作资料/车间监控复刻时间轴.csv",
+      "notes": "17 个动作标记，带原片时间与从 0 开始的源帧号。"
+    },
+    {
+      "id": "in_keyframes",
+      "kind": "image",
+      "role": "event-reference",
+      "path": "03_拆解与制作资料/车间监控关键帧对照.jpg",
+      "notes": "带时间码的原片关键帧对照图。"
+    },
+    {
+      "id": "in_bench_press",
+      "kind": "video",
+      "role": "benchmark",
+      "path": "01_对标视频/02_冲压设备安全.mp4",
+      "notes": "只用于车间光线、机械设备质感和人物比例参考，不能作为事故事实依据。"
+    }
+  ],
+  "target": {
+    "durationSec": 15,
+    "fps": 25,
+    "resolution": [1280, 720],
+    "aspect": "16:9",
+    "usage": "内部动作验证样片",
+    "audio": "silent",
+    "notes": "先验证动作与机位，通过后再扩展到完整版本并补音轨。"
+  },
+  "shots": [
+    {
+      "id": "s01",
+      "order": 1,
+      "sourceInputId": "in_event",
+      "sourceRange": { "start": 325, "endExclusive": 390 },
+      "outputRange": { "start": 0, "endExclusive": 65 },
+      "camera": "固定高位俯拍，全程不动",
+      "description": "主角从主机右侧靠近立柱下方并抬臂，15.6 秒姿态发生突变。",
+      "evidence": [
+        { "inputId": "in_event", "startFrame": 325, "endExclusive": 390, "timecode": "00:13.00", "note": "原片 00:13.00 起主角恢复朝向设备的动作。" },
+        { "inputId": "in_timeline", "note": "源帧 380 仍近于站立，390 姿态显著变化。" }
+      ],
+      "confidence": "confirmed"
+    },
+    {
+      "id": "s02",
+      "order": 2,
+      "sourceInputId": "in_event",
+      "sourceRange": { "start": 390, "endExclusive": 485 },
+      "outputRange": { "start": 65, "endExclusive": 160 },
+      "camera": "固定高位俯拍，全程不动",
+      "description": "主角身体在设备下方摆动，保留立柱遮挡；19.4 秒安全帽与身体分离。",
+      "evidence": [
+        { "inputId": "in_event", "startFrame": 390, "endExclusive": 485, "timecode": "00:15.60", "note": "身体明显偏离原有站姿，随后在设备下方摆动。" },
+        { "inputId": "in_timeline", "note": "源帧 485 标记安全帽分离可见。" }
+      ],
+      "confidence": "confirmed"
+    },
+    {
+      "id": "s03",
+      "order": 3,
+      "sourceInputId": "in_event",
+      "sourceRange": { "start": 485, "endExclusive": 560 },
+      "outputRange": { "start": 160, "endExclusive": 235 },
+      "camera": "固定高位俯拍，全程不动",
+      "description": "安全帽向台面前方移动，第一名同事从右下通道进入。",
+      "evidence": [
+        { "inputId": "in_event", "startFrame": 485, "endExclusive": 560, "timecode": "00:19.40", "note": "黄色安全帽已与身体分离；22.4 秒同事自右下通道进入。" }
+      ],
+      "confidence": "confirmed"
+    },
+    {
+      "id": "s04",
+      "order": 4,
+      "sourceInputId": "in_event",
+      "sourceRange": { "start": 560, "endExclusive": 640 },
+      "outputRange": { "start": 235, "endExclusive": 315 },
+      "camera": "固定高位俯拍，全程不动",
+      "description": "同事到达控制台附近；主角从台面上方下落并与台面接触。",
+      "evidence": [
+        { "inputId": "in_event", "startFrame": 560, "endExclusive": 640, "timecode": "00:22.40", "note": "同事位置可确认；主角下落与落点轮廓可见。" }
+      ],
+      "confidence": "confirmed",
+      "blockedBy": ["q_console_action"]
+    },
+    {
+      "id": "s05",
+      "order": 5,
+      "sourceInputId": "in_event",
+      "sourceRange": { "start": 640, "endExclusive": 700 },
+      "outputRange": { "start": 315, "endExclusive": 375 },
+      "camera": "固定高位俯拍，全程不动",
+      "description": "主角落在台面后轮廓稳定，后景人物行动与通道方向一致。",
+      "evidence": [
+        { "inputId": "in_event", "startFrame": 640, "endExclusive": 700, "timecode": "00:25.60", "note": "台面落点与人物轮廓可见，直到源区间结束。" }
+      ],
+      "confidence": "confirmed"
+    }
+  ],
+  "assets": [
+    {
+      "id": "cam_cctv",
+      "kind": "camera",
+      "name": "固定监控机位",
+      "source": "existing",
+      "path": "05_Blender工程/Production_Exports/production_scene.json",
+      "spec": "透视相机，位置与朝向已按原片窗线、机床比例匹配，25 fps 锁定机位。",
+      "status": "ready"
+    },
+    {
+      "id": "env_workshop",
+      "kind": "environment",
+      "name": "车间外壳",
+      "source": "existing",
+      "path": "05_Blender工程/Production_Exports/WorkshopShell.fbx",
+      "spec": "后墙横排高窗、立柱、蓝色柜体、地面、绿色通道与黄边线。",
+      "status": "ready"
+    },
+    {
+      "id": "obj_machine_primary",
+      "kind": "object",
+      "name": "前景主机床",
+      "source": "existing",
+      "path": "05_Blender工程/Production_Exports/PrimaryMachine.fbx",
+      "sceneEntityId": "machine.primary",
+      "spec": "按龙门式机床搭建，立柱、横梁、床身、台面、右侧挡板、控制面板为独立部件。",
+      "status": "ready",
+      "notes": "外形为推测，具体型号待核实。"
+    },
+    {
+      "id": "obj_machine_rear",
+      "kind": "object",
+      "name": "后景机床",
+      "source": "existing",
+      "path": "05_Blender工程/Production_Exports/RearMachine.fbx",
+      "spec": "保留右上方深色横梁、控制台、台面和黄色灯点。",
+      "status": "ready"
+    },
+    {
+      "id": "obj_stock_props",
+      "kind": "object",
+      "name": "板料堆与道具",
+      "source": "existing",
+      "path": "05_Blender工程/Production_Exports/StockAndProps.fbx",
+      "spec": "右侧不同高度板料堆、左下吨袋、台面板料与碎屑。",
+      "status": "ready",
+      "notes": "控制台旁座椅和风扇放到第二轮。"
+    },
+    {
+      "id": "chr_worker_main",
+      "kind": "character",
+      "name": "主角 · 工人",
+      "source": "existing",
+      "path": "04_角色与动作素材/Charakuru审核角色.vrm",
+      "sceneEntityId": "worker.main",
+      "spec": "深色工装、黄色安全帽、深色鞋；基础工程 59 根骨骼、6 张贴图已打包。",
+      "status": "ready",
+      "notes": "另有导出网格 05_Blender工程/Production_Exports/MainWorker.fbx。"
+    },
+    {
+      "id": "chr_colleague_first",
+      "kind": "character",
+      "name": "同事 · 01",
+      "source": "reuse",
+      "derivedFrom": "chr_worker_main",
+      "path": "05_Blender工程/Production_Exports/FirstCoworker.fbx",
+      "sceneEntityId": "worker.colleague",
+      "spec": "共享体型骨架，用肩部条纹、体型和动作错开区分。",
+      "status": "ready"
+    },
+    {
+      "id": "obj_helmet_main",
+      "kind": "object",
+      "name": "安全帽",
+      "source": "existing",
+      "path": "05_Blender工程/Production_Exports/Helmet.fbx",
+      "sceneEntityId": "helmet.main",
+      "spec": "独立网格。佩戴时跟随头部，源帧 485 前后切换为独立轨迹。",
+      "status": "ready"
+    },
+    {
+      "id": "ovl_timestamp",
+      "kind": "overlay",
+      "name": "监控叠字与复现标注",
+      "source": "model",
+      "spec": "固定位置的时钟叠字，加「三维情景复现」标注，作为后期独立图层。",
+      "status": "draft"
+    },
+    {
+      "id": "aud_music",
+      "kind": "audio",
+      "name": "配乐与音效",
+      "source": "missing",
+      "spec": "需要有使用权的素材。当前样片静音。",
+      "status": "missing"
+    }
+  ],
+  "actions": [
+    {
+      "id": "a01",
+      "assetId": "chr_worker_main",
+      "sourceRange": { "start": 325, "endExclusive": 390 },
+      "outputRange": { "start": 0, "endExclusive": 65 },
+      "label": "靠近并抬臂",
+      "description": "从主机右侧靠近立柱下方，肩、肘、躯干一起移动。",
+      "keyMarks": [
+        { "sourceFrame": 380, "label": "仍近于站立" }
+      ],
+      "evidence": [
+        { "inputId": "in_timeline", "note": "源帧 325 预演起点，380 仍近于站立。" }
+      ],
+      "confidence": "confirmed"
+    },
+    {
+      "id": "a02",
+      "assetId": "chr_worker_main",
+      "sourceRange": { "start": 390, "endExclusive": 485 },
+      "outputRange": { "start": 65, "endExclusive": 160 },
+      "label": "失衡与摆动",
+      "description": "身体偏离原有站姿并在设备下方摆动，逐段做姿势，保留立柱遮挡。",
+      "keyMarks": [
+        { "sourceFrame": 390, "label": "姿态显著变化" },
+        { "sourceFrame": 400, "label": "离开原有站姿" }
+      ],
+      "evidence": [
+        { "inputId": "in_timeline", "note": "源帧 390 姿态显著变化，400 离开原有站姿。" }
+      ],
+      "confidence": "confirmed"
+    },
+    {
+      "id": "a03",
+      "assetId": "obj_helmet_main",
+      "sourceRange": { "start": 485, "endExclusive": 560 },
+      "outputRange": { "start": 160, "endExclusive": 235 },
+      "label": "安全帽脱离并前移",
+      "description": "从头部脱离后向台面前方移动，检查脱离位置、方向和遮挡连续性。",
+      "keyMarks": [
+        { "sourceFrame": 485, "label": "安全帽分离可见" }
+      ],
+      "evidence": [
+        { "inputId": "in_event", "startFrame": 485, "timecode": "00:19.40", "note": "黄帽从人物旁移出。" }
+      ],
+      "confidence": "confirmed"
+    },
+    {
+      "id": "a04",
+      "assetId": "chr_colleague_first",
+      "sourceRange": { "start": 560, "endExclusive": 640 },
+      "outputRange": { "start": 235, "endExclusive": 315 },
+      "label": "同事跑入并到控制台附近",
+      "description": "自右下通道跑入，向控制台附近移动。",
+      "keyMarks": [
+        { "sourceFrame": 560, "label": "首名同事跑入" },
+        { "sourceFrame": 600, "label": "同事到控制台附近" }
+      ],
+      "evidence": [
+        { "inputId": "in_timeline", "note": "源帧 560 跑入，600 到达控制台附近；具体按键动作待核实。" }
+      ],
+      "confidence": "confirmed",
+      "blockedBy": ["q_console_action"]
+    },
+    {
+      "id": "a05",
+      "assetId": "chr_worker_main",
+      "sourceRange": { "start": 625, "endExclusive": 700 },
+      "outputRange": { "start": 300, "endExclusive": 375 },
+      "label": "下落并落在台面",
+      "description": "向工作台面下落，25.6 秒已可见倒在台面上，之后轮廓稳定。",
+      "keyMarks": [
+        { "sourceFrame": 625, "label": "主角下落" },
+        { "sourceFrame": 640, "label": "已落在台面" }
+      ],
+      "evidence": [
+        { "inputId": "in_timeline", "note": "源帧 625 下落，640 已落在台面，700 为源区间结束点。" }
+      ],
+      "confidence": "confirmed"
+    }
+  ],
+  "openQuestions": [
+    {
+      "id": "q_machine_model",
+      "question": "主机床的具体品牌和型号是什么？",
+      "impact": "外形、部件比例和护挡位置只能按监控推测，影响还原度。",
+      "howToVerify": "设备资料、设备铭牌照片或现场勘查。",
+      "blocks": ["obj_machine_primary"]
+    },
+    {
+      "id": "q_contact_detail",
+      "question": "立柱下方被遮挡的接触细节是什么？",
+      "impact": "接触部位和受力方式无法确认，三维回放只能保留遮挡。",
+      "howToVerify": "现场调查结论或当事人复核。",
+      "blocks": ["a02"]
+    },
+    {
+      "id": "q_trigger",
+      "question": "事故的触发原因是什么？",
+      "impact": "教学片不能给出原因说明，只能做动作回放。",
+      "howToVerify": "事故调查结论或安全管理部门口径。",
+      "blocks": []
+    },
+    {
+      "id": "q_console_action",
+      "question": "同事到达控制台后是否按下了某个按钮？",
+      "impact": "画面只能确认位置，动作不能演。演错会误导观众。",
+      "howToVerify": "当事人复核或设备操作记录。",
+      "blocks": ["s04", "a04"]
+    },
+    {
+      "id": "q_machine_state",
+      "question": "事发时设备的运行和停机状态是什么？",
+      "impact": "影响设备动画和指示灯表现。",
+      "howToVerify": "设备日志或调查结论。",
+      "blocks": []
+    },
+    {
+      "id": "q_injury",
+      "question": "人员伤情如何？",
+      "impact": "涉及隐私和培训口径，不能由制作方推测。",
+      "howToVerify": "由用户或主管部门提供可公开的表述。",
+      "blocks": []
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "as_gantry",
+      "statement": "主机按龙门式机床搭建。",
+      "risk": "外形为推测，拿到设备资料后需要校正比例。"
+    },
+    {
+      "id": "as_relative_scale",
+      "statement": "场景尺寸按监控画面中的相对比例还原，不使用真实测量值。",
+      "risk": "人物与设备的绝对尺寸可能有偏差，影响落点和遮挡判断。"
+    },
+    {
+      "id": "as_occlusion",
+      "statement": "原片看不清的交互细节用挡板和原有遮挡遮住，不补演。",
+      "risk": "观众可能误以为遮挡处确实如此，需要在成片标注「三维情景复现」。"
+    }
+  ],
+  "acceptanceChecks": [
+    {
+      "id": "chk_camera",
+      "sourceFrame": 325,
+      "outputFrame": 0,
+      "what": "相机与原片窗线、机床边线对齐，人物与台面的空间关系一致。"
+    },
+    {
+      "id": "chk_pose_1560",
+      "sourceFrame": 390,
+      "outputFrame": 65,
+      "what": "姿态突变可见，且没有被立柱以外的部件错误遮挡。"
+    },
+    {
+      "id": "chk_helmet_1940",
+      "sourceFrame": 485,
+      "outputFrame": 160,
+      "what": "同一机位下能看到安全帽颜色和脱离后的轨迹。"
+    },
+    {
+      "id": "chk_colleague_2240",
+      "sourceFrame": 560,
+      "outputFrame": 235,
+      "what": "同事从右下通道进入的路线和时机与原片一致。"
+    },
+    {
+      "id": "chk_land_2560",
+      "sourceFrame": 640,
+      "outputFrame": 315,
+      "what": "主角落点、服装轮廓与台面接触关系正确。"
+    }
+  ],
+  "render": {
+    "engine": "Unreal Engine 5.9 Movie Render Queue",
+    "preset": "MRQ_Workshop_720p25",
+    "outputDir": "07_渲染与成片",
+    "notes": "Blender 用于搭建和预演，最终画面统一由 UE 渲染，FFmpeg 或剪映负责合成与编码。"
+  }
+}

@@ -1,0 +1,43 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# 本机私密配置
+.env
+.env.local
+.env.*.local
+
+# 运行时任务记录（设备生成任务队列，随进程变化）
+*.device-jobs.json
+
+# 上游 PlayCanvas 嵌套仓库的原 .git（已改名保留，不进库）
+opensource/playcanvas-editor/.git.upstream
+
+# Git 自身状态
+.git/COMMIT_EDITMSG
+
+# 第三方 vendored 仓库（上游固定提交见 THIRD_PARTY_NOTICES.md，可按那个重新取回；不进库）
+opensource/playcanvas-editor/
+opensource/mcp-for-blender/
+opensource/charakuru/
