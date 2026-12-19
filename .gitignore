@@ -41,3 +41,8 @@ opensource/playcanvas-editor/.git.upstream
 opensource/playcanvas-editor/
 opensource/mcp-for-blender/
 opensource/charakuru/
+
+# 用户添加的文件夹、对话素材及本机工作区配置
+/工作区/
+/会话工作区/
+/.starlight-workspaces.local*

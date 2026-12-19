@@ -77,6 +77,7 @@ export async function extractAttachment(file: File): Promise<AttachmentResult> {
   const response = await fetch('/api/plan/attach', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(120000),
     body: JSON.stringify({ name: file.name, data }),
   })
   if (!response.ok) throw new Error(await readError(response))
@@ -108,6 +109,7 @@ export async function digestVideoFrames(frames: VideoFrameResult): Promise<{ ok:
   const response = await fetch('/api/plan/video-digest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(105000),
     body: JSON.stringify({ frames: frames.times.map((time, index) => ({ time, image: frames.images[index] })) }),
   })
   const payload = (await response.json().catch(() => null)) as { ok?: boolean; timeline?: string; error?: string } | null
@@ -177,11 +179,12 @@ export async function extractVideoFrames(file: File, count?: number): Promise<Vi
   video.src = url
   try {
     await new Promise<void>((resolve, reject) => {
-      video.onloadedmetadata = () => resolve()
-      video.onerror = () => reject(new Error('浏览器解码不了这个视频'))
+      const timer = window.setTimeout(() => reject(new Error('视频解码超时')), 8000)
+      video.onloadedmetadata = () => { clearTimeout(timer); resolve() }
+      video.onerror = () => { clearTimeout(timer); reject(new Error('浏览器解码不了这个视频')) }
     })
     const duration = video.duration
-    if (!Number.isFinite(duration) || duration <= 0) return { images: [], times: [] }
+    if (!video.videoWidth || !video.videoHeight || !Number.isFinite(duration) || duration <= 0) return { images: [], times: [] }
 
     // —— 第一遍：低分辨率扫候选帧，找画面变化最大的时刻 ——
     const smallCanvas = document.createElement('canvas')
@@ -243,7 +246,9 @@ export async function extractVideoFrames(file: File, count?: number): Promise<Vi
     }
     return { images, times }
   } finally {
-    video.src = ''
+    video.onloadedmetadata = null
+    video.onerror = null
+    video.removeAttribute('src')
     URL.revokeObjectURL(url)
   }
 }

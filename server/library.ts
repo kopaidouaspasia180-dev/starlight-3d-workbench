@@ -12,15 +12,19 @@
  */
 
 import { execFile } from 'node:child_process'
-import { createReadStream } from 'node:fs'
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { mkdir, readdir, readFile, stat, unlink as unlinkAsync, writeFile } from 'node:fs/promises'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { homedir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 
 const runFile = promisify(execFile)
 
-type Source = { id: string; label: string; dir: string; ext: string; note: string }
+type Source = { id: string; label: string; dir: string; ext: string; exts?: string[]; note: string }
+const IMPORT_DIR = '10_导入资产'
+const extsOf = (source: Source) => source.exts ?? [source.ext]
 
 const ASSET_SOURCES: Source[] = [
   { id: 'generated', label: '三维生成', dir: '04_角色与动作素材/Tripo_原始模型', ext: '.glb', note: '图生三维的原始模型' },
@@ -28,6 +32,7 @@ const ASSET_SOURCES: Source[] = [
   { id: 'character', label: '人物模型', dir: '09_人物模型', ext: '.glb', note: '角色工作室完成的人物模型，自动入库' },
   { id: 'production', label: '制作导出', dir: '05_Blender工程/Production_Exports', ext: '.fbx', note: '已摆位、带贴图的制作版' },
   { id: 'ue', label: 'UE 导出', dir: '05_Blender工程/UE_Exports', ext: '.fbx', note: '给 UE5 用的拆分导出' },
+  { id: 'imported', label: '导入资产', dir: IMPORT_DIR, ext: '.glb', exts: ['.glb', '.fbx'], note: '从外部导入的模型文件' },
 ]
 
 /** 人物模型不进资产库：角色走「角色」页和 Charakuru。 */
@@ -238,8 +243,8 @@ export async function scanAssets(projectRoot: string, root: string, sync = true)
       continue
     }
     for (const file of entries.sort()) {
-      if (extname(file).toLowerCase() !== source.ext) continue
-      const base = file.slice(0, file.length - source.ext.length)
+      if (!extsOf(source).includes(extname(file).toLowerCase())) continue
+      const base = file.slice(0, file.length - extname(file).length)
       if (CHARACTER_BASES.has(base) || /_Motion$/.test(base)) continue
       const full = join(dir, file)
       const info = await stat(full).catch(() => null)
@@ -255,12 +260,12 @@ export async function scanAssets(projectRoot: string, root: string, sync = true)
         source: source.id,
         sourceLabel: source.label,
         sourceNote: source.note,
-        ext: source.ext.slice(1),
+        ext: extname(file).slice(1),
         bytes: info.size,
         mtime: info.mtimeMs,
         triangles: triangles.get(base) ?? null,
         inScene: sceneMeshes.has(base),
-        previewable: source.ext === '.glb' || source.ext === '.fbx',
+        previewable: ['.glb', '.fbx'].includes(extname(file).toLowerCase()),
       })
     }
   }
@@ -396,36 +401,95 @@ export function createLibraryGateway(projectRoot: string) {
   return {
     name: 'starlight-library-gateway',
     configureServer(server: { middlewares: { use: (path: string, handler: (request: any, response: any) => void) => void } }) {
-      server.middlewares.use('/api/assets/file', (request, response) => {
+      const resolveAsset = (id: string) => {
+        const separator = id.indexOf(':')
+        if (separator === -1) return null
+        const source = ASSET_SOURCES.find((item) => item.id === id.slice(0, separator))
+        const file = id.slice(separator + 1)
+        if (!source || !file || file.includes('/') || file.includes('\\') || file.includes('..')) return null
+        const full = safeJoin(root, `${source.dir}/${file}`)
+        const ext = extname(file).toLowerCase()
+        if (!full || !extsOf(source).includes(ext)) return null
+        return { file, full, ext }
+      }
+      const assetHandler = (download: boolean) => (request: any, response: any) => {
         void (async () => {
           try {
             const url = new URL(request.url ?? '', 'http://127.0.0.1')
-            const id = url.searchParams.get('id') ?? ''
-            const separator = id.indexOf(':')
-            if (separator === -1) {
-              sendJson(response, 400, { error: 'id 格式不对' })
-              return
-            }
-            const source = ASSET_SOURCES.find((item) => item.id === id.slice(0, separator))
-            const file = id.slice(separator + 1)
-            if (!source || !file || file.includes('/') || file.includes('\\') || file.includes('..')) {
-              sendJson(response, 400, { error: 'id 不在白名单里' })
-              return
-            }
-            const full = safeJoin(root, `${source.dir}/${file}`)
-            if (!full || extname(full).toLowerCase() !== source.ext) {
-              sendJson(response, 400, { error: 'id 不在白名单里' })
-              return
-            }
-            await sendFile(request, response, full, source.ext === '.glb' ? 'model/gltf-binary' : 'application/octet-stream')
+            const found = resolveAsset(url.searchParams.get('id') ?? '')
+            if (!found) return sendJson(response, 400, { error: 'id 不在白名单里' })
+            if (download) response.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(found.file)}`)
+            await sendFile(request, response, found.full, found.ext === '.glb' ? 'model/gltf-binary' : 'application/octet-stream')
           } catch (problem) {
             const message = problem instanceof Error ? problem.message : String(problem)
             sendJson(response, 404, { error: `读不到这个资产：${message}` })
           }
         })()
+      }
+      server.middlewares.use('/api/assets/file', (request: any, response: any) => {
+        if ((request.method ?? 'GET').toUpperCase() === 'DELETE') {
+          void (async () => {
+            try {
+              const url = new URL(request.url ?? '', 'http://127.0.0.1')
+              const found = resolveAsset(url.searchParams.get('id') ?? '')
+              if (!found) return sendJson(response, 400, { error: 'id 不在白名单里' })
+              await unlinkAsync(found.full)
+              return sendJson(response, 200, { ok: true })
+            } catch (problem) {
+              const message = problem instanceof Error ? problem.message : String(problem)
+              sendJson(response, 404, { error: `删不掉这个资产：${message}` })
+            }
+          })()
+          return
+        }
+        assetHandler(false)(request, response)
+      })
+      server.middlewares.use('/api/assets/export', assetHandler(true))
+
+      // 导入模型：请求体就是文件原始字节，文件名放在 X-File-Name，落到工程数据根目录的「10_导入资产」。
+      server.middlewares.use('/api/assets/import', (request: any, response: any) => {
+        if ((request.method ?? 'GET').toUpperCase() !== 'POST') return sendJson(response, 405, { error: 'POST required' })
+        void (async () => {
+          let target = ''
+          try {
+            const rawName = decodeURIComponent(String(request.headers['x-file-name'] ?? ''))
+            const name = rawName.split(/[\\/]/).pop() ?? ''
+            const ext = extname(name).toLowerCase()
+            if (!name || !['.glb', '.fbx'].includes(ext)) return sendJson(response, 400, { error: '只支持导入 .glb 或 .fbx 模型文件' })
+            const dir = safeJoin(root, IMPORT_DIR)
+            if (!dir) return sendJson(response, 400, { error: '导入目录不可用' })
+            await mkdir(dir, { recursive: true })
+            const base = name.slice(0, name.length - ext.length).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 80) || 'imported'
+            let finalName = base + ext
+            for (let n = 1; await stat(join(dir, finalName)).catch(() => null); n++) finalName = `${base} (${n})${ext}`
+            target = join(dir, finalName)
+            let bytes = 0
+            let tooBig = false
+            const out = createWriteStream(target, { flags: 'wx' })
+            try {
+              await pipeline(request, new Transform({
+                transform(chunk: Buffer, _encoding, done) {
+                  bytes += chunk.length
+                  if (bytes > 500 * 1024 * 1024) { tooBig = true; done(new Error('同一个模型不能超过 500 MB')) }
+                  else done(null, chunk)
+                },
+              }), out)
+            } catch (error) {
+              await unlinkAsync(target).catch(() => undefined)
+              if (tooBig) return sendJson(response, 413, { error: '同一个模型不能超过 500 MB' })
+              throw error
+            }
+            if (!bytes) { await unlinkAsync(target).catch(() => undefined); return sendJson(response, 400, { error: '文件内容为空' }) }
+            return sendJson(response, 200, { ok: true, id: `imported:${finalName}`, file: finalName, bytes })
+          } catch (problem) {
+            const message = problem instanceof Error ? problem.message : String(problem)
+            sendJson(response, 500, { error: `导入失败：${message}` })
+          }
+        })()
       })
 
-      server.middlewares.use('/api/assets', (_request, response) => {
+      server.middlewares.use('/api/assets', (request: any, response: any) => {
+        if ((request.method ?? 'GET').toUpperCase() !== 'GET') return sendJson(response, 405, { error: 'GET required' })
         void (async () => {
           try {
             const items = await scanAssets(projectRoot, root)

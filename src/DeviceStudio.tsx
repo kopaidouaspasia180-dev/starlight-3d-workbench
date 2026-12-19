@@ -1,8 +1,13 @@
+import {Brief} from './Brief'
+import {report} from './lib/dispatch'
 import { useEffect, useRef, useState } from 'react'
 import { Box, Check, CircleAlert, ImagePlus, Loader2, Sparkles, Upload } from 'lucide-react'
 import './DeviceStudio.css'
 
 type Task = {
+  workspace?: string
+  placed?: boolean
+  sceneError?: string
   id: string
   status: string
   progress: number
@@ -37,7 +42,7 @@ function loadStoredTask(): Task | null {
   }
 }
 
-export default function DeviceStudio({ onOpenAssets }: { onOpenAssets?: () => void } = {}) {
+export default function DeviceStudio({ onOpenAssets, workspace, onScene }: { onOpenAssets: () => void; workspace: string; onScene: () => void }) {
   const [ready, setReady] = useState<boolean | null>(null)
   const [reason, setReason] = useState('')
   const [modelName, setModelName] = useState('星尘flash')
@@ -80,6 +85,7 @@ export default function DeviceStudio({ onOpenAssets }: { onOpenAssets?: () => vo
             setError(data.error)
             return
           }
+          if('placed' in data&&data.placed&&data.workspace)report(data.workspace,data.kind==='character'?'人物':'设备',data.name,'手动生成完成 · 已入场')
           setTask(data as Task)
         })
         .catch(() => setError('查询生成进度失败'))
@@ -113,6 +119,7 @@ export default function DeviceStudio({ onOpenAssets }: { onOpenAssets?: () => vo
           'Content-Type': image.type,
           'X-Model-Name': btoa(unescape(encodeURIComponent(name.trim()))),
           'X-Model-Kind': kind,
+          'X-Workspace': workspace,
         },
         body: image,
       })
@@ -135,7 +142,7 @@ export default function DeviceStudio({ onOpenAssets }: { onOpenAssets?: () => vo
         <div className="device-intro-mark"><Box size={20} /></div>
         <div>
           <h2>三维设备生成</h2>
-          <p>给一张设备照片或设计图，生成可放进场景的三维模型。完成后自动进入资产库。</p>
+          <p>给一张设备照片或设计图，生成可放进场景的三维模型。完成后自动加入资产库和提交时的工作区场景。</p>
         </div>
         <span className={'device-health ' + (ready ? 'is-online' : '')}>
           <span className="dot" />
@@ -184,6 +191,7 @@ export default function DeviceStudio({ onOpenAssets }: { onOpenAssets?: () => vo
 
         <div className="device-panel device-result">
           <div className="device-panel-head"><span>3</span><b>生成进度</b></div>
+          <Brief project={workspace} role="设备"/>
           {!task ? (
             <div className="device-empty"><Upload size={28} /><span>提交参考图后，这里显示生成进度。</span></div>
           ) : (
@@ -193,12 +201,13 @@ export default function DeviceStudio({ onOpenAssets }: { onOpenAssets?: () => vo
                 <span className={'device-state ' + (done ? 'is-done' : '')}>{STATUS_LABEL[task.status] ?? task.status}</span>
               </div>
               <div className="device-bar"><i style={{ width: `${Math.max(3, percent)}%` }} /></div>
-              <p>{done ? '模型已生成，并已放入资产库。' : task.error ? task.error : `正在生成，约 ${percent}%`}</p>
+              <p>{done ? task.placed ? '模型已加入资产库和原工作区场景。' : '已入库。' + (task.sceneError || '') : task.error ? task.error : `正在生成，约 ${percent}%`}</p>
               {done && task.file && (
                 <div className="device-done-note"><Check size={15} /><span>{task.file}</span></div>
               )}
               <div className="device-result-actions">
-                {done && onOpenAssets && (
+                {done && task.placed && task.workspace === workspace && <button className="solid-button is-small" onClick={onScene}>查看场景</button>}
+                {done && (
                   <button className="solid-button is-small" onClick={onOpenAssets}>去资产库看模型</button>
                 )}
                 {(done || task.status === 'failed' || task.status === 'cancelled') && (

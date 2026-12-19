@@ -1,9 +1,15 @@
+import {Brief} from './Brief'
 import { ConfirmAction, RunDetails } from './RunDetails'
 import { useEffect, useRef, useState } from 'react'
-import { formatStamp, attachmentSummary, type PlanChatProps, type useWorkspaceChat } from './useWorkspaceChat'
+import { formatStamp, type PlanChatProps } from './useWorkspaceChat'
+import type { useOpenCodeChat } from './useOpenCodeChat'
 import { formatSeconds } from './lib/planChat'
 import {
   ArrowUp,
+  FolderOpen,
+  FileUp,
+  Clapperboard,
+  Boxes,
   Check,
   CircleAlert,
   CircleCheck,
@@ -25,20 +31,22 @@ import { assetKindLabels, assetSourceLabels, assetStatusLabels, planTotalFrames 
 import type { Plan } from './lib/planTypes'
 
 const suggestions = [
-  '看这条视频，写一份制作脚本：列清每镜画面，缺的素材直接做，能复用的标出来',
-  '做成一支 15 秒的车间安全警示片：现有资产先用上，缺的模型直接建模，场景位置调好',
-  '按脚本生成要用的设备模型并入库，能复用的标出文件名，再出方案',
-  '盘点资产库和工程：哪些能用、哪些缺，缺的直接做出来，然后出方案',
+  '搭建一间冲压车间，放一台蓝灰色冲床、两排黄色防护栏和一条绿色人行通道，直接放到当前场景里。',
+  '按时间点拆解参考视频，整理每个镜头的景别、动作和时长。',
+  '为车间安全培训写一份 15 秒分镜脚本，标出需要现场核实的细节。',
+  '盘点当前目录的三维素材，按人物、设备、场景列出可复用的文件。',
 ]
-
-const composerHint = '说清要做成什么样，或附上视频/文档。视频会读画面帧、逐帧时间线和语音，缺的模型直接建。'
+const starters = ['搭建车间', '拆解参考视频', '编写分镜脚本', '盘点三维素材']
+const starterIcons = [Boxes, Film, Clapperboard, Boxes]
+const composerHint = '描述你的想法，或拖入视频、图片和文档…'
 
 function secLabel(frames: number, fps: number) {
   return `${(frames / fps).toFixed(1)} 秒`
 }
 
 type ChatViewProps = Omit<PlanChatProps, 'onPlanProposed' | 'context' | 'mode' | 'applyScene'> & {
-  chat: ReturnType<typeof useWorkspaceChat>
+  chat: ReturnType<typeof useOpenCodeChat>
+  agentName?:string
   compact?: boolean
   sceneOpen?: boolean
   examples?: string[]
@@ -49,7 +57,7 @@ type ChatViewProps = Omit<PlanChatProps, 'onPlanProposed' | 'context' | 'mode' |
   hideHistory?: boolean
 }
 
-export default function PlanChat({ chat, compact, sceneOpen, examples, placeholder, plan, planSource, onApprove,
+export default function PlanChat({ chat, agentName="项目总指挥", compact, sceneOpen, examples, placeholder, plan, planSource, onApprove,
   errors, approved, approvedRevision, openAsset, openScene, openPlan, hideHistory }: ChatViewProps) {
   const { messages, sessions, activeId, draft, setDraft, attachments, setAttachments, sending, health,
     requestError, setRequestError, openSession, startNewSession, deleteSession, addAttachment, reading, send,
@@ -62,6 +70,12 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
     endRef.current?.scrollIntoView({ block: 'end' })
   }, [messages, live])
   const empty = messages.length === 0
+  const [dragging, setDragging] = useState(false)
+  const depth = useRef(0)
+  const blocked = reading || chat.failed || chat.busy || (!draft.trim() && !attachments.length)
+  useEffect(() => {
+    if (!chat.busy && !compact) textareaRef.current?.focus()
+  }, [activeId, chat.currentWorkspace, chat.busy, compact])
 
   return (
     <div className={(compact ? 'chat agent-compact' : 'chat') + (hideHistory ? ' is-session' : '')}>
@@ -72,7 +86,7 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
             <History size={13} />
             历史对话
           </span>
-          <button className="history-new" onClick={startNewSession} disabled={sending} title="开始新对话（当前对话已自动保存）">
+          <button className="history-new" onClick={() => startNewSession(chat.direct ? undefined : chat.currentWorkspace)} disabled={chat.busy} title="开始新对话（当前对话已自动保存）">
             <Plus size={14} />
           </button>
         </div>
@@ -116,7 +130,24 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
       </aside>
       )}
 
-      <div className="chat-main">
+      <div className={'chat-main' + (empty ? ' empty' : '')}
+        onDragEnter={e => {
+          if (!e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          depth.current++
+          setDragging(true)
+        }}
+        onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = chat.busy ? 'none' : 'copy' } }}
+        onDragLeave={() => { if (--depth.current <= 0) { depth.current = 0; setDragging(false) } }}
+        onDrop={e => {
+          e.preventDefault()
+          depth.current = 0
+          setDragging(false)
+          if (chat.busy) return
+          for (const file of Array.from(e.dataTransfer.files)) addAttachment(file)
+          textareaRef.current?.focus()
+        }}>
+        {dragging && <div className="chat-drop"><FileUp size={30} />{chat.busy ? '请等本轮任务完成' : '松开，添加到当前对话'}</div>}
         {!hideHistory && (
         <button
           className="history-toggle"
@@ -128,34 +159,14 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
         </button>
         )}
         <div className="chat-scroll">
+
         {empty ? (
           <div className="chat-hero">
-            <div className="hero-emblem" aria-hidden="true">
-              <span className="hero-orbit hero-orbit-a">
-                <i />
-              </span>
-              <span className="hero-orbit hero-orbit-b">
-                <i />
-              </span>
-              <span className="hero-emblem-core">
-                <img src="/starlight-mark-v3.png" alt="" />
-              </span>
-              <Sparkles className="hero-spark hero-spark-1" size={15} />
-              <Sparkles className="hero-spark hero-spark-2" size={11} />
-              <Sparkles className="hero-spark hero-spark-3" size={13} />
-              <span className="hero-comet" />
-            </div>
-            <h1>{compact ? '星尘智能体' : '今天要做哪条片子？'}</h1>
-            <p>
-              告诉我制作目标，我会查工程、找模型、编排镜头。方案由你审核，场景改动执行前会请你确认。
-            </p>
-            <div className="chat-suggestions">
-              {(examples ?? suggestions).map((item) => (
-                <button key={item} onClick={() => compact ? setDraft(item) : void send(item)} disabled={sending}>
-                  {item}
-                </button>
-              ))}
-            </div>
+            {!compact && <img className="home-mark" src="/starlight-mark-v3.png" alt="" />}
+            <h1>{compact ? agentName : chat.loading ? '正在载入对话…' : '今天要做哪条片子？'}</h1>
+            {compact && <div className="chat-suggestions">
+              {(examples ?? suggestions).map(item => <button key={item} onClick={() => setDraft(item)} disabled={chat.busy}>{item}</button>)}
+            </div>}
           </div>
         ) : (
           <div className="chat-thread">
@@ -178,8 +189,8 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
                     )}
                     {message.files && message.files.length > 0 && (
                       <ul className="bubble-files">
-                        {message.files.map((file) => (
-                          <li key={file.name} className={file.ok ? '' : 'is-failed'}>
+                        {message.files.map((file, index) => (
+                          <li key={index} className={file.ok ? '' : 'is-failed'}>
                             <FileText size={12} />
                             <span>{file.name}</span>
                             <em>{file.summary}</em>
@@ -192,18 +203,18 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
                   <>
                     <div className="bubble-who">
                       <Sparkles size={13} />
-                      <span>星尘智能体</span>
+                      <span>{agentName}</span>
                       <span className="bubble-time">{message.time ?? ''}</span>
                     </div>
                     {message.pending ? (
                       <p className="bubble-pending">
                         <Loader2 size={14} className="spin" />
-                        {live?.approval ? '等待你的确认' : live?.steps.at(-1)?.ok === null ? live.steps.at(-1)?.label : taskId ? '正在处理任务…' : message.text}
+                        {live?.approval ? '等待你的确认' : live?.steps.at(-1)?.ok === null ? live.steps.at(-1)?.label : message.text}
                       </p>
                     ) : (
                       <p className={message.failed ? 'agent-warning' : ''}>{message.text}</p>
                     )}
-                    <RunDetails steps={message.pending ? live?.steps : message.steps} files={message.pending ? live?.artifacts : message.artifacts}
+                    <RunDetails steps={message.pending ? live?.steps ?? message.steps : message.steps} files={message.pending ? live?.artifacts : message.artifacts}
                       live={Boolean(message.pending)} openAsset={openAsset} />
                     {message.pending && live?.approval && <ConfirmAction action={live.approval} sceneOpen={!!sceneOpen}
                       busy={deciding} onDecide={answer} openScene={openScene} />}
@@ -241,6 +252,11 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
       </div>
 
       <div className="chat-compose">
+        {!compact&&<Brief project={chat.currentWorkspace}/>}
+        {chat.sceneResult && chat.sceneResult.session === activeId && !sending && <div className="scene-receipt" role="status">
+          <CircleCheck size={14} />场景已更新 · 共 {chat.sceneResult.count} 个物件
+          {!sceneOpen && <button className="text-button" onClick={openScene}>查看场景</button>}
+        </div>}
         {requestError && (
           <div className="chat-error">
             <CircleAlert size={14} />
@@ -286,13 +302,15 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
         )}
 
         {attachments.length > 0 && (
-          <div className="attach-row">
+          <div className="attach-row" aria-live="polite">
             {attachments.map((item) => (
               <span key={item.id} className={'attach-chip is-' + item.status}>
                 {item.status === 'reading' ? <Loader2 size={13} className="spin" /> : item.result?.kind === 'media' ? <Film size={13} /> : <FileText size={13} />}
-                {item.file.name}
-                <span className="attach-state">{attachmentSummary(item)}</span>
+                {item.result?.images?.[0] && <img width="42" height="28" src={item.result.images[0]} alt="视频首个关键帧" />}
+                <span title={item.uploadedPath}>{item.file.name}</span>
+                <span className="attach-state">{item.error || item.summary}</span>
                 <button
+                  disabled={sending}
                   onClick={() => setAttachments((items) => items.filter((entry) => entry.id !== item.id))}
                   aria-label={`移除 ${item.file.name}`}
                 >
@@ -303,22 +321,28 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
           </div>
         )}
 
+        {chat.failed && <div className="chat-error">请移除上传失败的文件，再发送或重新添加。</div>}
         <div className="compose-box">
           <textarea
             ref={textareaRef}
             value={draft}
+            disabled={chat.busy}
+            onPaste={event => {
+              const files = Array.from(event.clipboardData.files)
+              if (files.length) { event.preventDefault(); files.forEach(addAttachment) }
+            }}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
-                void send(draft)
+                if (!blocked) void send(draft)
               }
             }}
             placeholder={placeholder ?? composerHint}
             rows={2}
           />
           <div className="compose-foot">
-            <button className="icon-button" onClick={() => fileRef.current?.click()} title="附上素材文件" aria-label="附上素材文件">
+            <button className="icon-button" disabled={chat.busy} onClick={() => fileRef.current?.click()} title="附上素材文件" aria-label="附上素材文件">
               <Paperclip size={16} />
             </button>
             <input
@@ -332,33 +356,31 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
                 for (const file of files) addAttachment(file)
               }}
             />
-            <span className="compose-status" title={health?.ok ? '星尘flash' : undefined}>
-              {health?.ok ? (
-                <>
-                  <span className="dot is-online" />
-                  星尘 flash · 已配置
-                </>
-              ) : health ? (
-                <>
-                  <span className="dot" />
-                  星尘 flash 未就绪{health.error ? `：${health.error}` : ''}
-                </>
-              ) : (
-                '检查模型中…'
-              )}
+            {!compact && <label className="workspace-switch" title={chat.workspaceDir || '独立素材目录'}>
+              <FolderOpen size={14} />
+              <select aria-label="新对话工作区" disabled={chat.busy || !!activeId || attachments.length > 0}
+                value={chat.direct ? '' : chat.currentWorkspace}
+                onChange={event => chat.switchDraft(event.target.value || undefined)}>
+                <option value="">直接对话</option>
+                {chat.workspaces.map(w => <option key={w.id} value={w.id} disabled={!w.available} title={w.path}>{w.name}</option>)}
+              </select>
+            </label>}
+            <span className="compose-status" title={health?.error || health?.model}>
+              <span className={'dot' + (health?.ok ? ' is-online' : '')} />
+              {health?.ok ? health.model : health ? '模型未就绪' : '连接中…'}
             </span>
             <span className="spacer" />
             {messages.length > 0 && (
-              <button className="text-button is-quiet" onClick={startNewSession} disabled={sending} title="开新对话，当前对话自动存进历史">
+              <button className="text-button is-quiet" onClick={() => startNewSession(chat.direct ? undefined : chat.currentWorkspace)} disabled={chat.busy} title="开新对话，当前对话自动存进历史">
                 <RotateCcw size={14} />
                 新对话
               </button>
             )}
-            {sending ? <button className="agent-stop" disabled={!taskId || deciding} onClick={() => void cancel()}>停止</button> :
+            {sending ? <button className="agent-stop" disabled={!taskId || deciding} onClick={() => void cancel()}>{chat.creatingSession ? '提交中…' : '停止'}</button> :
             <button
               className="send-button"
               onClick={() => void send(draft)}
-              disabled={reading || !draft.trim()}
+              disabled={blocked}
               aria-label="发送"
             >
               <ArrowUp size={16} />
@@ -366,8 +388,15 @@ export default function PlanChat({ chat, compact, sceneOpen, examples, placehold
           </div>
         </div>
 
-        <p className="compose-hint">
-          星尘 flash 会收到对话、关键帧、逐帧画面时间线和语音转写，以及任务所需的工程信息。未确认的事实会单独标出。
+        {!compact && empty && <div className="quick-prompts">
+          {starters.map((label, index) => {
+            const Icon = starterIcons[index]
+            return <button key={label} disabled={chat.busy} onClick={() => { setDraft(suggestions[index]); textareaRef.current?.focus() }}>
+              <Icon size={15} />{label}
+            </button>
+          })}
+        </div>}
+        <p className="compose-hint">{health && !health.ok ? health.error : 'Enter 发送 · Shift + Enter 换行 · 附件保存在本机，解析时可能向模型发送关键帧'}
           {planSource && <span className="compose-source">当前方案来源：{planSource}</span>}
         </p>
         </div>

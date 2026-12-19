@@ -1,28 +1,27 @@
-// 会话框架换成 OpenCode（anomalyco/opencode）：会话、消息、智能体执行都由本机 opencode serve 负责，
-// 这里只做前端状态桥接，返回的形状与 useWorkspaceChat 对齐，PlanChat 等界面组件不用改。
+import {reports,report} from './lib/dispatch'
 import { useEffect, useRef, useState } from 'react'
-import { ATTACH_MAX_BYTES, extractAttachment } from './lib/planChat'
+import { ATTACH_MAX_BYTES, extractAttachment, extractVideoFrames } from './lib/planChat'
 import type { AttachmentResult, PlannerHealth } from './lib/planChat'
 import type { Plan } from './lib/planTypes'
 import type { RunView } from './lib/agentTypes'
 import type { ChatSession, PlanMessage } from './useWorkspaceChat'
 
-type Attachment = {
+export type Attachment = {
   id: string
   file: File
   status: 'reading' | 'ready' | 'failed'
   result?: AttachmentResult
   error?: string
-  /** 选中后立即存进当前工作区的绝对路径。 */
+  summary?: string
   uploadedPath?: string
 }
 
-type SessionInfo = { id: string; title: string; updatedAt: number; dir?: string }
+type SessionInfo = { id: string; title: string; updatedAt: number; dir: string; workspace: string }
 
-const activeKey = 'starlight:opencode:active'
+const mainKey = 'starlight:opencode:active'
 const workspaceKey = 'starlight:opencode:workspace'
 
-export type FolderWorkspace = { name: string; path: string; updatedAt?: number }
+export type FolderWorkspace = { id: string; name: string; path: string; available: boolean; hidden: boolean }
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -57,294 +56,344 @@ async function api<T>(path: string, init?: { method?: string; body?: unknown }):
   return data as T
 }
 
-export function useOpenCodeChat() {
-  const [sessions, setSessions] = useState<ChatSession[]>([])
-  const [activeId, setActiveId] = useState<string | null>(() => window.localStorage.getItem(activeKey) || null)
-  const [draft, setDraft] = useState('')
-  const [attachments, setAttachments] = useState<Attachment[]>([])
+type Thread = ChatSession & SessionInfo
+type Draft = { text: string; items: Attachment[] }
+const blank: Draft = { text: '', items: [] }
+const directId = () => 'direct:' + crypto.randomUUID()
+const describe = (e: unknown) => e instanceof Error ? e.message : String(e)
+const workspaceUrl = (id: string) => '/workspaces/' + encodeURIComponent(id)
+type Uploaded = { name: string; path: string }
+async function uploadWorkspaceFile(id: string, file: File): Promise<Uploaded> {
+  if (!file.size) throw Error('文件为空或无法读取')
+  if (file.size > 2 * 1024 ** 3) throw Error('单个文件不能超过 2 GB')
+  const response = await fetch('/api/oc' + workspaceUrl(id) + '/upload?name=' + encodeURIComponent(file.name), {
+    method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' },
+  })
+  const result = await response.json()
+  if (!response.ok) throw Error(result.error || '文件上传失败')
+  return result
+}
+
+async function analyze(file: File): Promise<AttachmentResult | undefined> {
+  const video = file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(file.name)
+  const result = file.size <= ATTACH_MAX_BYTES && !file.type.startsWith('image/')
+    ? await extractAttachment(file).catch(() => undefined) : undefined
+  if (!video || (result?.ok && result.kind === 'media')) return result
+  const frames = await extractVideoFrames(file, 12).catch(() => null)
+  if (!frames?.images.length) return result
+  return { name: file.name, kind: 'media', ok: true, note: '', text: result?.text ?? '', chars: result?.chars ?? 0,
+    truncated: false, images: frames.images, frameTimes: frames.times }
+}
+
+export function useOpenCodeChat(selected: { workspace: string; id: string | null }, sceneEdit: boolean, worker?:{project:string;role:string;channel?:string}) {
+  const activeKey=worker?mainKey+':'+worker.project+':'+worker.role:mainKey
+  const scope=worker?.role||''
+  const [sceneResult, setSceneResult] = useState<{ count: number; delta: number; session: string } | null>(null)
+  const [sessions, setSessions] = useState<Thread[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [currentWorkspace, setCurrentWorkspace] = useState(()=>worker?.project||directId())
+  const [creatingSession, setCreatingSession] = useState(false)
+  const [folders, setFolders] = useState<FolderWorkspace[]>([])
+  const [canPick, setCanPick] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [sending, setSending] = useState(false)
-  const [taskId, setTaskId] = useState<string | undefined>(undefined)
+  const [loading, setLoading] = useState(true)
+  const [taskId, setTaskId] = useState<string>()
   const [health, setHealth] = useState<PlannerHealth | null>(null)
   const [requestError, setRequestError] = useState<string | null>(null)
+  const [fileRevision, setFileRevision] = useState(0)
   const [live] = useState<RunView | null>(null)
-  const [deciding] = useState(false)
-  const [info, setInfo] = useState<SessionInfo[]>([])
-  const [dirs, setDirs] = useState<Record<string, string>>({})
-  const [workspaces, setWorkspaces] = useState<FolderWorkspace[]>([])
-  const [currentWorkspace, setCurrentWorkspace] = useState<string>(() => window.localStorage.getItem(workspaceKey) || '')
-  const sendingRef = useRef(false)
-  const activeRef = useRef(activeId)
-  activeRef.current = activeId
+  const run = useRef<AbortController | null>(null)
+  const generation = useRef(0)
+  const directDraft = useRef(currentWorkspace)
+  const active = sessions.find(s => s.id === activeId)
+  const workspaces = folders.filter(w => !w.hidden)
+  const folder = workspaces.find(w => w.id === currentWorkspace)
+  const direct = currentWorkspace.startsWith('direct:')
+  const key = activeId || currentWorkspace
+  const { text: draft, items: attachments } = drafts[key] ?? blank
+  const reading = attachments.some(item => item.status === 'reading')
+  const failed = attachments.some(item => item.status === 'failed')
+  const busy = sending || loading
 
-  const messages = sessions.find((session) => session.id === activeId)?.messages ?? []
-  const reading = attachments.some((item) => item.status === 'reading')
-
-  const setSessionMessages = (id: string, next: PlanMessage[], title?: string) => {
-    setSessions((prev) => {
-      const existing = prev.find((item) => item.id === id)
-      const session: ChatSession = {
-        id,
-        title: title || existing?.title || sessionTitle(next.find((m) => m.role === 'user')?.text ?? ''),
-        updatedAt: Date.now(),
-        messages: next,
+  function edit(update: (d: Draft) => Draft) {
+    setDrafts(prev => ({ ...prev, [key]: update(prev[key] || blank) }))
+  }
+  function setDraft(text: string) { edit(d => ({ ...d, text })) }
+  function setAttachments(change: (items: Attachment[]) => Attachment[]) {
+    edit(d => ({ ...d, items: change(d.items) }))
+  }
+  function select(id: string | null, workspace: string) {
+    generation.current++
+    setActiveId(id)
+    setCurrentWorkspace(workspace)
+    setRequestError(null)
+    localStorage.setItem(activeKey, id || '')
+    if(!worker)localStorage.setItem(workspaceKey, workspace)
+  }
+  function startNewSession(workspace?: string) {
+    if (run.current || loading) return
+    select(null, worker?.project || workspace || directDraft.current)
+  }
+  function switchDraft(workspace?: string) {
+    const destination = workspace || directDraft.current
+    if (destination === key || activeId || attachments.length) return
+    const other = drafts[destination]
+    if (draft && (other?.text || other?.items.length)) {
+      if (!window.confirm('目标工作区已有草稿。切换后会显示那份草稿，当前输入保留在原处。')) return
+    } else if (draft) {
+      setDrafts(prev => ({ ...prev, [key]: blank, [destination]: { ...blank, text: draft } }))
+    }
+    startNewSession(destination)
+  }
+  async function refreshWorkspaces() {
+    const data = await api<{ workspaces: FolderWorkspace[]; canPick: boolean }>('/workspaces')
+    setFolders(data.workspaces)
+    setCanPick(data.canPick)
+    return data.workspaces
+  }
+  async function refreshList() {
+    const { sessions: list } = await api<{ sessions: SessionInfo[] }>('/sessions'+(worker?'?role='+encodeURIComponent(scope)+'&workspace='+encodeURIComponent(worker.project):''))
+    setSessions(prev => list.map(s => ({ ...s, messages: prev.find(t => t.id === s.id)?.messages || [] })))
+    return list
+  }
+  function replaceMessages(id: string, messages: PlanMessage[]) {
+    setSessions(prev => prev.map(s => s.id === id ? { ...s, messages } : s))
+  }
+  async function fetchThread(id: string, signal?: AbortSignal) {
+    const response = await fetch('/api/oc/sessions/' + encodeURIComponent(id) + '/messages', { signal })
+    const data = await response.json()
+    if (!response.ok) throw Error(data.error || '读取对话失败')
+    return data as { messages: PlanMessage[]; running: boolean; dir?: string }
+  }
+  async function loadSession(s: SessionInfo) {
+    select(s.id, s.workspace)
+    const version = generation.current
+    setLoading(true)
+    try {
+      const data = await fetchThread(s.id)
+      if (generation.current !== version) return
+      replaceMessages(s.id, data.messages)
+      if(worker&&!data.running&&worker.role==='场景'){
+        const sync=await api<{changed:boolean;count:number;delta:number}>('/sessions/'+encodeURIComponent(s.id)+'/sync',{method:'POST'})
+        if(sync.changed)report(s.workspace,'场景','场景编辑','已同步 '+sync.count+' 个物件')
       }
-      return [session, ...prev.filter((item) => item.id !== id)]
-    })
+      if (data.running) {
+        const controller = new AbortController()
+        run.current = controller
+        setSending(true)
+        setLoading(false)
+        setTaskId(s.id)
+        try { await poll(s.id, controller, data.messages.filter(m => m.role === 'user').length) }
+        finally { finish(controller) }
+      }
+    } catch (e) {
+      if (generation.current === version && (e as Error).name !== 'AbortError') setRequestError(describe(e))
+    } finally { if (generation.current === version) setLoading(false) }
   }
-
-  const refreshList = async () => {
-    const data = await api<{ sessions: SessionInfo[] }>('/sessions')
-    setInfo(data.sessions)
-    setDirs((prev) => {
-      const next = { ...prev }
-      for (const s of data.sessions) if (s.dir) next[s.id] = s.dir
-      return next
-    })
-    setSessions((prev) => data.sessions.map((s) => {
-      const cached = prev.find((item) => item.id === s.id)
-      return { id: s.id, title: s.title, updatedAt: s.updatedAt, messages: cached?.messages ?? [] }
-    }))
-    return data.sessions
+  function openSession(id: string) {
+    const session = sessions.find(s => s.id === id)
+    if (session && !run.current) void loadSession(session)
   }
-
-  const loadMessages = async (id: string) => {
-    const data = await api<{ messages: PlanMessage[]; dir?: string }>(`/sessions/${encodeURIComponent(id)}/messages`)
-    setSessionMessages(id, data.messages)
-    if (data.dir) setDirs((prev) => ({ ...prev, [id]: data.dir as string }))
-    return data.messages
-  }
-
   useEffect(() => {
     let cancelled = false
     const boot = async () => {
+      const stored = localStorage.getItem(activeKey)
+      const workspace = localStorage.getItem(workspaceKey)
       try {
-        await refreshWorkspaces().catch(() => {})
+        const all = await refreshWorkspaces()
+        if (cancelled) return
+        const id = all.find(w => !w.hidden && w.available && (w.id === workspace || w.name === workspace))?.id
+        if (id) setCurrentWorkspace(id)
+        else if (!stored && workspace && /^direct:[\w-]+$/.test(workspace)) {
+          directDraft.current = workspace
+          setCurrentWorkspace(workspace)
+        }
         const list = await refreshList()
         if (cancelled) return
-        const stored = activeRef.current
-        if (stored && list.some((s) => s.id === stored)) await loadMessages(stored)
-        else if (list[0]) { setActiveId(list[0].id); await loadMessages(list[0].id) }
-      } catch { /* 服务未启动时保持空列表 */ }
-      try {
-        const h = await api<PlannerHealth>('/health')
-        if (!cancelled) setHealth(h)
-      } catch {
-        if (!cancelled) setHealth({ ok: false, model: '', error: 'OpenCode 服务未启动' })
-      }
+        const session = list.find(s => s.id === stored)
+        if (session) await loadSession(session)
+        else if (!id && !workspace) localStorage.setItem(workspaceKey, directDraft.current)
+      } catch (e) { if (!cancelled) setRequestError(describe(e)) }
+      finally { if (!cancelled) setLoading(false) }
     }
     void boot()
-    return () => { cancelled = true }
+    void api<PlannerHealth>('/health').then(h => { if (!cancelled) setHealth(h) })
+      .catch(e => { if (!cancelled) setHealth({ ok: false, model: '', error: describe(e) }) })
+    return () => { cancelled = true; run.current?.abort() }
+    // WorkerChat 按项目和角色重新挂载，切换会话时不能重复初始化。
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // OpenCode SSE 事件流：token 逐个流回来，运行结束立即接回消息，不再只靠轮询。
   useEffect(() => {
-    let es: EventSource | null = null
-    try { es = new EventSource('/api/oc/events') } catch { return }
-    es.onmessage = (event) => {
-      let raw: { sessionID?: unknown; properties?: { sessionID?: unknown; delta?: unknown }; type?: unknown; delta?: unknown }
-      try { raw = JSON.parse((event as MessageEvent).data) } catch { return }
-      const sid = String(raw.sessionID ?? raw.properties?.sessionID ?? '')
-      if (!sid || sid !== activeRef.current) return
-      const type = String(raw.type ?? '')
-      if (type === 'session.text.delta') {
-        const delta = String(raw.delta ?? raw.properties?.delta ?? '')
-        if (!delta) return
-        setSessions((prev) => prev.map((item) => item.id === sid ? {
-          ...item,
-          messages: item.messages.map((m) => m.pending && m.role === 'assistant'
-            ? { ...m, text: (m.text === '正在思考…' ? '' : m.text) + delta }
-            : m),
-        } : item))
+    if (!taskId) return
+    const es = new EventSource('/api/oc/events')
+    es.onmessage = event => {
+      let raw
+      try { raw = JSON.parse(event.data) } catch { return }
+      if ((raw.sessionID ?? raw.properties?.sessionID) !== taskId || raw.type !== 'session.text.delta') return
+      const delta = String(raw.delta ?? raw.properties?.delta ?? '')
+      setSessions(prev => prev.map(s => s.id === taskId ? { ...s, messages: s.messages.map(m =>
+        m.pending && m.role === 'assistant' ? { ...m, text: (m.text === '正在思考…' ? '' : m.text) + delta } : m) } : s))
+    }
+    return () => es.close()
+  }, [taskId])
+
+  async function addWorkspace(input: { name: string } | { pick: true } | { restore: string }) {
+    const { workspace } = 'restore' in input
+      ? await api<{ workspace: FolderWorkspace }>(workspaceUrl(input.restore), { method: 'PUT' })
+      : await api<{ workspace: FolderWorkspace | null }>('/workspaces', { method: 'POST', body: input })
+    if (!workspace) return false
+    await refreshWorkspaces()
+    startNewSession(workspace.id)
+    await refreshList().catch(e => setRequestError(describe(e)))
+    return true
+  }
+  async function removeWorkspace(w: FolderWorkspace) {
+    if (busy || !window.confirm('从侧栏移除「' + w.name + '」？文件和对话都会保留，重新添加后可继续使用。')) return
+    try {
+      await api(workspaceUrl(w.id), { method: 'DELETE' })
+      if (currentWorkspace === w.id) startNewSession()
+      setSessions(prev => prev.filter(s => s.workspace !== w.id))
+      await refreshWorkspaces()
+    } catch (e) { setRequestError(describe(e)) }
+  }
+  async function deleteSession(id: string) {
+    if (busy || !window.confirm('删除这段对话？已保存的文件会保留。')) return
+    try {
+      await api('/sessions/' + encodeURIComponent(id), { method: 'DELETE' })
+      setSessions(prev => prev.filter(s => s.id !== id))
+      setDrafts(prev => { const next = { ...prev }; delete next[id]; return next })
+      if (activeId === id) startNewSession(direct ? undefined : currentWorkspace)
+    } catch (e) { setRequestError(describe(e)) }
+  }
+  function addAttachment(file: File) {
+    if (busy) return
+    const id = crypto.randomUUID()
+    const patch = (changes: Partial<Attachment>) => setAttachments(items => items.map(item => item.id === id ? { ...item, ...changes } : item))
+    setAttachments(items => [...items, { id, file, status: 'reading', summary: '保存中…' }])
+    void uploadWorkspaceFile(currentWorkspace, file).then(async up => {
+      setFileRevision(n => n + 1)
+      patch({ summary: '解析中…' })
+      const result = await analyze(file)
+      const summary = result?.images?.length ? result.images.length + ' 张关键帧' :
+        result?.text ? '已提取 ' + result.text.length + ' 字' :
+          file.type.startsWith('image/') && file.size <= ATTACH_MAX_BYTES ? '图片已就绪' : '仅原文件'
+      patch({ status: 'ready', uploadedPath: up.path, result, summary })
+    }).catch(e => patch({ status: 'failed', error: describe(e) }))
+  }
+
+  async function poll(id: string, controller: AbortController, expected: number) {
+    let consecutiveErrors = 0
+    let idleWithoutReply = 0
+    const deadline = Date.now() + 600000
+    while (!controller.signal.aborted && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 1100))
+      let data
+      try {
+        data = await fetchThread(id, controller.signal)
+        consecutiveErrors = 0
+      } catch (e) {
+        if (controller.signal.aborted) return
+        if (++consecutiveErrors < 4) continue
+        throw e
+      }
+      if (controller.signal.aborted) return
+      const messages = data.messages
+      if (messages.filter(m => m.role === 'user').length < expected) continue
+      const last = messages.at(-1)
+      if (last?.role !== 'assistant' || last.pending) {
+        idleWithoutReply = data.running ? 0 : idleWithoutReply + 1
+        if (idleWithoutReply >= 12) throw Error('OpenCode 未返回完整回复，请检查模型设置或重新打开对话。')
+      }
+      if (last?.role !== 'assistant') continue
+      replaceMessages(id, messages)
+      if (!data.running && !last.pending) {
+        if (!last.failed) {
+          const result = await api<{changed: boolean; count: number; delta: number}>('/sessions/' + encodeURIComponent(id) + '/sync', { method: 'POST' })
+          if(worker&&result.changed)report(worker.project,scope,'场景编辑','已同步 '+result.count+' 个物件')
+          if (result.changed) setSceneResult({ ...result, session: id })
+        }
         return
       }
-      if (type === 'session.text.ended' || type.startsWith('session.execution.')) {
-        void loadMessages(sid).catch(() => {})
-        if (type !== 'session.text.ended') void refreshList().catch(() => {})
-      }
     }
-    return () => { es?.close() }
-  }, [])
-
-  useEffect(() => {
-    try {
-      if (activeId) window.localStorage.setItem(activeKey, activeId)
-      else window.localStorage.removeItem(activeKey)
-    } catch { /* 忽略 */ }
-  }, [activeId])
-
-  const refreshWorkspaces = async () => {
-    const data = await api<{ workspaces: FolderWorkspace[] }>('/workspaces')
-    setWorkspaces(data.workspaces)
-    setCurrentWorkspace((prev) => {
-      if (prev && data.workspaces.some((w) => w.name === prev)) return prev
-      const next = data.workspaces[0]?.name || '默认工作区'
-      try { window.localStorage.setItem(workspaceKey, next) } catch { /* 忽略 */ }
-      return next
-    })
-    return data.workspaces
+    if (!controller.signal.aborted) throw Error('等待回复超时，请重新打开对话查看任务状态。')
   }
-
-  const selectWorkspace = (name: string) => {
-    setCurrentWorkspace(name)
-    try { window.localStorage.setItem(workspaceKey, name) } catch { /* 忽略 */ }
+  function finish(controller: AbortController) {
+    if (run.current !== controller) return
+    run.current = null
+    setSending(false)
+    setCreatingSession(false)
+    setTaskId(undefined)
+    setFileRevision(n => n + 1)
   }
-
-  const createWorkspace = async (name: string) => {
-    const raw = name.trim()
-    if (!raw) throw new Error('工作区名称不能为空')
-    const data = await api<{ workspace: FolderWorkspace }>('/workspaces', { method: 'POST', body: { name: raw } })
-    await refreshWorkspaces()
-    selectWorkspace(data.workspace.name)
-    return data.workspace
-  }
-
-  const openSession = (id: string) => {
-    if (sendingRef.current || id === activeRef.current) return
-    setDraft('')
-    setAttachments([])
-    setRequestError(null)
-    setActiveId(id)
-    void loadMessages(id).catch((error) => setRequestError(String((error as Error).message || error)))
-  }
-
-  const startNewSession = () => {
-    if (sendingRef.current) return
-    setDraft('')
-    setAttachments([])
-    setActiveId(null)
-    setRequestError(null)
-  }
-
-  const deleteSession = async (id: string) => {
-    if (sendingRef.current || !window.confirm('删除这段对话？')) return
-    try {
-      await api(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
-      setSessions((prev) => prev.filter((s) => s.id !== id))
-      if (activeId === id) startNewSession()
-      await refreshList()
-    } catch (error) {
-      setRequestError(String((error as Error).message || error))
-    }
-  }
-
-  const addAttachment = (file: File) => {
-    const id = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-    if (file.size > ATTACH_MAX_BYTES) {
-      setAttachments((items) => [...items, { id, file, status: 'failed', error: `超过 ${Math.round(ATTACH_MAX_BYTES / 1024 / 1024)} MB` }])
-      return
-    }
-    setAttachments((items) => [...items, { id, file, status: 'reading' }])
-    void extractAttachment(file)
-      .then(async (result) => {
-        setAttachments((items) => items.map((item) => (item.id === id ? { ...item, status: 'ready', result } : item)))
-        // 附件立刻存进当前工作区：电脑上马上能看到，不等发送。
-        try {
-          const data = await fileToBase64(file)
-          const up = await api<{ path: string }>(`/workspaces/${encodeURIComponent(currentWorkspace || '默认工作区')}/upload`, { method: 'POST', body: { name: file.name, data } })
-          setAttachments((items) => items.map((item) => (item.id === id ? { ...item, uploadedPath: up.path } : item)))
-        } catch { /* 发送时再存进会话工作区 */ }
-      })
-      .catch((problem) => {
-        const message = problem instanceof Error ? problem.message : String(problem)
-        setAttachments((items) => items.map((item) => (item.id === id ? { ...item, status: 'failed', error: message } : item)))
-      })
-  }
-
-  const pollUntilDone = async (id: string, sentText: string) => {
-    const deadline = Date.now() + 10 * 60 * 1000
-    let sawAssistant = false
-    while (Date.now() < deadline && sendingRef.current) {
-      await new Promise((resolve) => setTimeout(resolve, 1200))
-      try {
-        const data = await api<{ messages: PlanMessage[]; running: boolean }>(`/sessions/${encodeURIComponent(id)}/messages`)
-        setSessionMessages(id, data.messages)
-        const last = [...data.messages].reverse().find((m) => m.role === 'assistant')
-        if (last && !last.pending && last.text) sawAssistant = true
-        if (!data.running && (sawAssistant || !data.messages.some((m) => m.pending && m.role === 'assistant'))) {
-          if (sawAssistant || data.messages.length > 0) break
-        }
-      } catch { /* 下一轮再试 */ }
-    }
-    void sentText
-  }
-
-  const send = async (text: string) => {
-    const trimmed = text.trim()
-    if (!trimmed || sendingRef.current || reading) return
-    sendingRef.current = true
+  async function send(text: string) {
+    const trimmed = text.trim() || (attachments.length ? '请分析所附素材，概括主要内容。' : '')
+    if (!trimmed || run.current || busy || reading || failed) return
+    const controller = new AbortController()
+    run.current = controller
     setSending(true)
-    setDraft('')
+    setCreatingSession(true)
+    setSceneResult(null)
     setRequestError(null)
-    const currentAttachments = attachments
-    const files = currentAttachments.map((item) => ({ name: item.file.name, summary: item.status === 'reading' ? '读取中…' : item.status === 'failed' ? (item.error ?? '读取失败') : `已读取 ${item.result?.chars ?? 0} 字`, ok: item.status === 'ready' && item.result?.ok === true }))
-    setAttachments([])
-    let id = activeRef.current
+    let thread = active
+    let submitted = false
+    const files = attachments.map(a => ({ name: a.file.name, summary: a.summary || '已保存', ok: true }))
     try {
-      if (!id) {
-        const created = await api<{ session: SessionInfo }>('/sessions', { method: 'POST', body: { title: sessionTitle(trimmed), workspace: currentWorkspace || undefined } })
-        id = created.session.id
-        setActiveId(id)
-        activeRef.current = id
-        if (created.session.dir) setDirs((prev) => ({ ...prev, [id as string]: created.session.dir as string }))
-        setSessionMessages(id, [], created.session.title)
-      }
-      const sid = id
-      // 视频等附件：原文件存进会话工作区，抽出的关键帧作为图片文件交给 OpenCode，时间线/语音转写进正文。
-      const extraText: string[] = []
-      const ocFiles: { uri: string; name?: string }[] = []
-      for (const item of currentAttachments) {
-        const result = item.result
-        const isMedia = result?.kind === 'media' || /^video\//.test(item.file.type)
-        if (isMedia) {
-          if (item.uploadedPath) {
-            extraText.push(`【视频附件】${item.file.name} 已存入工作区：${item.uploadedPath}`)
-          } else try {
-            const data = await fileToBase64(item.file)
-            const up = await api<{ path: string; dir?: string }>(`/sessions/${encodeURIComponent(sid)}/upload`, { method: 'POST', body: { name: item.file.name, data } })
-            extraText.push(`【视频附件】${item.file.name} 已上传到会话工作区：${up.path}`)
-            if (up.dir) setDirs((prev) => ({ ...prev, [sid]: up.dir as string }))
-          } catch (error) {
-            extraText.push(`【视频附件】${item.file.name} 保存到会话工作区失败：${String((error as Error).message || error)}`)
-          }
-          const images = result?.images ?? []
-          const times = result?.frameTimes ?? []
-          images.slice(0, 12).forEach((image, index) => {
-            ocFiles.push({ uri: image, name: `关键帧 ${index + 1}${times[index] != null ? ` · ${times[index]}s` : ''}` })
-          })
-        } else if (item.file.type.startsWith('image/')) {
-          const data = await fileToBase64(item.file)
-          ocFiles.push({ uri: `data:${item.file.type};base64,${data}`, name: item.file.name })
+      const images: { uri: string; name: string }[] = []
+      const details: string[] = []
+      for (const item of attachments) {
+        if (!item.uploadedPath) throw Error('素材尚未保存')
+        details.push('原文件：' + item.uploadedPath + '\n' + (item.result?.text || ''))
+        const { file, result } = item
+        if (file.type.startsWith('image/') && file.size <= ATTACH_MAX_BYTES) {
+          images.push({ uri: 'data:' + file.type + ';base64,' + await fileToBase64(file), name: file.name })
         }
+        result?.images?.slice(0, 12).forEach((uri, i) => images.push({ uri, name: file.name + ' · ' + (result.frameTimes?.[i] ?? i) + 's.jpg' }))
       }
-      const modelText = [
-        trimmed,
-        ...currentAttachments.map((item) => `【附件】${item.file.name}\n${item.result?.text ?? item.error ?? ''}`),
-        ...extraText,
-      ].join('\n\n')
-      const localUser: PlanMessage = { id: `u-${Date.now()}`, role: 'user', text: trimmed, time: nowLabel(), ...(files.length ? { files } : {}) }
-      setSessionMessages(sid, [...(sessions.find((s) => s.id === sid)?.messages ?? []), localUser, { id: `a-${Date.now()}`, role: 'assistant', text: '正在思考…', pending: true, time: nowLabel() }])
-      setTaskId(id)
-      await api(`/sessions/${encodeURIComponent(sid)}/prompt`, { method: 'POST', body: { text: modelText, ...(ocFiles.length ? { files: ocFiles } : {}) } })
-      await pollUntilDone(id, trimmed)
-      await refreshList()
-    } catch (error) {
-      const message = String((error as Error).message || error)
-      setRequestError(message)
-      if (id) setSessionMessages(id, [...(sessions.find((s) => s.id === id)?.messages ?? []), { id: `a-${Date.now()}`, role: 'assistant', text: message, failed: true, time: nowLabel() }])
-    } finally {
-      sendingRef.current = false
-      setSending(false)
-      setTaskId(undefined)
-    }
+      if (!thread) {
+        const { session } = await api<{ session: SessionInfo }>('/sessions', { method: 'POST',
+          body: { role:scope, title: sessionTitle(text.trim() || files[0].name), workspace: currentWorkspace } })
+        thread = { ...session, messages: [] }
+        select(thread.id, currentWorkspace)
+        if (direct) directDraft.current = directId()
+      }
+      const sid = thread.id
+      const next: Thread = { ...thread, updatedAt: Date.now(), messages: [...thread.messages,
+        { id: crypto.randomUUID(), role: 'user', text: trimmed, time: nowLabel(), files },
+        { id: crypto.randomUUID(), role: 'assistant', text: '正在思考…', pending: true, time: nowLabel() }] }
+      setSessions(prev => [next, ...prev.filter(s => s.id !== sid)])
+      const modelText = files.length ? [trimmed, '', '【工作台附件清单】', JSON.stringify(files), ...details].join('\n') : trimmed
+      await api('/sessions/' + encodeURIComponent(sid) + '/prompt', { method: 'POST', body: { workspace: currentWorkspace, role:scope, channel:worker?.channel, reports:reports(currentWorkspace).filter(r=>!worker||r.role===scope).slice(0,40), text: modelText, files: images, selected: selected.workspace === currentWorkspace ? selected.id : null, sceneEdit } })
+      submitted = true
+      setCreatingSession(false)
+      setTaskId(sid)
+      edit(() => blank)
+      if (!controller.signal.aborted) await poll(sid, controller, next.messages.filter(m => m.role === 'user').length)
+    } catch (e) {
+      if (controller.signal.aborted) return
+      setRequestError(describe(e))
+      if (thread && !submitted) {
+        replaceMessages(thread.id, thread.messages)
+        const id = thread.id
+        if (key !== id) setDrafts(prev => ({ ...prev, [key]: blank, [id]: prev[key] ?? blank }))
+      } else if (thread) {
+        setSessions(prev => prev.map(s => s.id !== thread?.id ? s : { ...s, messages: s.messages.filter(m => !m.pending) }))
+      }
+    } finally { finish(controller) }
   }
-
-  const cancel = async () => {
-    if (activeRef.current) {
-      try { await api(`/sessions/${encodeURIComponent(activeRef.current)}/stop`, { method: 'POST' }) } catch { /* 忽略 */ }
-    }
+  async function cancel() {
+    const controller = run.current
+    if (!taskId || !controller) return
+    try {
+      await api('/sessions/' + encodeURIComponent(taskId) + '/stop', { method: 'POST' })
+      if (run.current !== controller) return
+      controller.abort()
+      finish(controller)
+      setSessions(prev => prev.map(s => s.id !== taskId ? s : { ...s, messages: s.messages.map(m =>
+        m.pending ? { ...m, pending: false, text: '已停止' } : m) }))
+    } catch (e) { setRequestError(describe(e)) }
   }
-
-  // 工作区文件操作（真实落盘）：浏览、预览、新建、上传、删除、访达打开。
   const listWorkspaceFiles = (name: string) =>
     api<{ dir: string; files: { path: string; bytes: number; dir: boolean }[] }>(`/workspaces/${encodeURIComponent(name)}/files`)
   const readWorkspaceFile = (name: string, path: string) =>
@@ -353,21 +402,16 @@ export function useOpenCodeChat() {
     api(`/workspaces/${encodeURIComponent(name)}/file`, { method: 'POST', body: { path, content } })
   const makeWorkspaceDir = (name: string, path: string) =>
     api(`/workspaces/${encodeURIComponent(name)}/mkdir`, { method: 'POST', body: { path } })
-  const uploadWorkspaceFile = async (name: string, file: File) => {
-    const data = await fileToBase64(file)
-    return api<{ path: string }>(`/workspaces/${encodeURIComponent(name)}/upload`, { method: 'POST', body: { name: file.name, data } })
-  }
   const deleteWorkspaceFile = (name: string, path: string) =>
     api(`/workspaces/${encodeURIComponent(name)}/file?path=${encodeURIComponent(path)}`, { method: 'DELETE' })
-  const openInFinder = (path: string) => api('/open', { method: 'POST', body: { path } })
-
+  const openInFinder = () => api('/open', { method: 'POST', body: { workspace: currentWorkspace } })
   return {
-    workspaces, currentWorkspace, selectWorkspace, createWorkspace, refreshWorkspaces,
+    sceneResult, workspaces, hiddenFolders: folders.filter(w => w.hidden), currentWorkspace, folder, direct, canPick, busy, loading, creatingSession,
+    addWorkspace, removeWorkspace, switchDraft, fileRevision, failed,
     listWorkspaceFiles, readWorkspaceFile, writeWorkspaceFile, makeWorkspaceDir, uploadWorkspaceFile, deleteWorkspaceFile, openInFinder,
-    workspaceDir: activeId ? dirs[activeId] ?? null : null,
-    messages, sessions: sessions.length ? sessions : info.map((s) => ({ id: s.id, title: s.title, updatedAt: s.updatedAt, messages: [] as PlanMessage[] })),
+    workspaceDir: active?.dir || folder?.path, messages: active?.messages ?? [], sessions,
     activeId, draft, setDraft, attachments, setAttachments, sending, health, requestError, setRequestError,
-    openSession, startNewSession, deleteSession, addAttachment, reading, send, live, deciding,
+    openSession, startNewSession, deleteSession, addAttachment, reading, send, live, deciding: false,
     answer: async (_approved: boolean) => { void _approved }, cancel, taskId, applyLocal: async (_message: PlanMessage) => { void _message },
     restore: async (_snapshot: Plan) => { void _snapshot },
   }

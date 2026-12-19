@@ -1,10 +1,12 @@
+import {Production} from './Production'
+import {useProduction} from './useProduction'
+import {ListChecks} from 'lucide-react'
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Bot,
   CircleAlert,
   Film,
-  FolderOpen,
   Layers3,
   Loader2,
   MessageSquare,
@@ -36,15 +38,19 @@ import type { Plan, PlanAction } from './lib/planTypes'
 import { applyScenePatch, createInitialSceneState, objectIds, restoreSceneState, validateScenePatch } from './lib/sceneTypes'
 import type { ObjectId, ScenePatch, SceneState } from './lib/sceneTypes'
 
-import Transfer from './Transfer'
-import WorkspaceFiles from './WorkspaceFiles'
+import WorkerChat from './WorkerChat'
+import ConversationTree from './ConversationTree'
+import './Conversation.css'
+import { postScene, useSceneSnapshot } from './useSceneSnapshot'
 
 const desktop = import.meta.env.VITE_DESKTOP === '1'
 const SceneCanvas = lazy(() => import('./SceneCanvas'))
+const SceneDocCanvas = lazy(() => import('./SceneDocCanvas'))
+const ChatScenePanel = lazy(() => import('./ChatScenePanel'))
 
 type WorkspaceId = 'chat' | 'scene' | 'characters' | 'devices' | 'assets' | 'film'
 type DockTab = 'inspector' | 'director'
-type EngineMode = 'preview' | 'playcanvas'
+type EngineMode = 'preview' | 'playcanvas' | 'demo'
 
 // 会话优先（Codex / WorkBuddy 式）：左边是会话列表与人物，制作板块放在下方。
 const workspaceMeta: Record<WorkspaceId, { label: string; status: string; icon: LucideIcon }> = {
@@ -158,14 +164,14 @@ const channelExamples: Record<AiChannel, string[]> = {
   scene: directorExamples,
   blender: ['给安全帽模型加一个下颏带并倒角', '把防滑踏板的孔距改成 10 厘米', '把选中模型的面数减一半', '给机床外壳加一个检修口'],
   sculta: ['生成一个 0.6×0.4×0.05 米四角带孔的防滑踏板', '造一个 1.2 米高带护栏的登高梯台', '生成一个带把手和观察窗的安全门板'],
-  agent: ['生成一个 1 米高的红色警示柱模型，然后在 Blender 场景里也放一个', '做一个黄色防滑踏板，再用 Blender 给它加上圆角', '看看 Blender 场景里现在有什么，然后加一个安全围栏'],
+  agent: ['检查总指挥派给你的场景任务', '检查场景中的设备间距和人物位置', '把选中的物件向右移动一米'],
 }
 
 const channelPlaceholder: Record<AiChannel, string> = {
   scene: '跟 AI 说要改哪里，例如：让机床靠近主角',
   blender: '用中文描述 Blender 里的精修需求，例如：给安全帽加下颏带',
   sculta: '描述要生成的设备（写清尺寸），例如：0.6×0.4×0.05 米防滑踏板',
-  agent: '给智能体下达完整任务，它会自己分步调用工具完成，例如：生成警示柱并放进 Blender 场景',
+  agent: '向场景智能体描述摆位、尺寸或选中物件的修改需求…',
 }
 
 const notConnectedYet = [
@@ -327,7 +333,10 @@ function App() {
   // 前进/后退要把地址栏与板块一起切，所以用 pushState；hashchange 覆盖手动改地址栏的情况。
   const openWorkspace = (id: WorkspaceId) => {
     setDrawer(false)
+    production.show(false);production.confirm(false)
     setGateNotice('')
+    if (id === 'devices') setDevicesVisited(true)
+    if (id === 'scene') setEngineMode('preview')
     setWorkspace(id)
     const hash = `#${id}`
     if (window.location.hash !== hash) window.history.pushState({ workspace: id }, '', hash)
@@ -343,7 +352,25 @@ function App() {
     }
   }, [])
   const [selectedId, setSelectedId] = useState<ObjectId>('worker.main')
-  const [engineMode, setEngineMode] = useState<EngineMode>('playcanvas')
+  const [engineMode, setEngineMode] = useState<EngineMode>('preview')
+  const [selection, setSelection] = useState<{ workspace: string; id: string | null }>({ workspace: '', id: null })
+  const [sceneOpen, setSceneOpen] = useState(true)
+  const chat = useOpenCodeChat(selection, false)
+  const liveScene = useSceneSnapshot(chat.loading ? '' : chat.currentWorkspace, chat.fileRevision)
+  const production=useProduction(chat.currentWorkspace,chat.activeId,chat.messages,liveScene.snapshot,chat.loading||chat.sending||!!liveScene.error)
+  const department=workspace==='characters'?'人物':workspace==='devices'?'设备':workspace==='scene'?'场景':undefined
+  const goProduction=(id:'scene'|'assets'|'devices'|'characters')=>{
+    production.show(false);production.confirm(false);openWorkspace(id)
+    if(id==='devices'||id==='characters')setDrawer(true)
+  }
+  const allSceneItems = liveScene.snapshot?.scene.items ?? []
+  const sceneDocItems = allSceneItems.filter(item => item.visible)
+  const selectedItem = selection.workspace === chat.currentWorkspace ? allSceneItems.find(item => item.id === selection.id) : undefined
+  const docSelected = selectedItem?.id ?? null
+  const setDocSelected = (id: string | null) => setSelection({ workspace: chat.currentWorkspace, id })
+  const hasSceneDoc = engineMode === 'preview'
+  const [devicesVisited, setDevicesVisited] = useState(workspace === 'devices')
+  const [sceneSaving, setSceneSaving] = useState(false)
   const [resetToken, setResetToken] = useState(0)
   const [dockTab, setDockTab] = useState<DockTab>('director')
   const [dockOpen, setDockOpen] = useState(true)
@@ -662,7 +689,30 @@ function App() {
   }
 
   const selectedNode = sceneState.nodes[selectedId]
-  const chat = useOpenCodeChat()
+  const [seenResult, setSeenResult] = useState(chat.sceneResult)
+  if (seenResult !== chat.sceneResult) {
+    setSeenResult(chat.sceneResult)
+    if (chat.sceneResult?.session === chat.activeId) {
+      setSceneOpen(true)
+      setEngineMode('preview')
+    }
+  }
+  const showScene = () => { setEngineMode('preview'); openWorkspace('scene'); void liveScene.refresh() }
+  const place = async (asset: string) => {
+    try {
+      await postScene(chat.currentWorkspace, 'place', { asset })
+      showScene()
+    } catch (problem) { setGateNotice((problem as Error).message) }
+  }
+  const editScene = async (key: string, value: number | boolean, axis?: number) => {
+    if (!docSelected || !liveScene.snapshot || sceneSaving) return
+    setSceneSaving(true)
+    setGateNotice('')
+    try {
+      await postScene(chat.currentWorkspace, 'edit', { id: docSelected, key, axis, value, revision: liveScene.snapshot.revision })
+    } catch (problem) { setGateNotice((problem as Error).message) }
+    finally { await liveScene.refresh(); setSceneSaving(false) }
+  }
   const approval = chat.live?.approval
   const pendingPatches = approval?.kind === 'scene' ? [{ patch: approval.patch }] : []
   const frameLabel =
@@ -677,6 +727,7 @@ function App() {
     String(Math.round(((totalFrames % fps) / fps) * 100)).padStart(2, '0')
 
   const openDirector = () => {
+    setAiChannel("agent");production.show(false)
     setDockOpen(true)
     setDockTab('director')
     window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('.dock-director textarea')?.focus(), 0)
@@ -688,13 +739,26 @@ function App() {
   const chatProps = {
     chat, plan: draftPlan, planSource: planResult?.source ?? '', onApprove: approvePlan,
     errors: planErrors, approved: planState === 'approved', approvedRevision,
-    openScene: () => { openWorkspace('scene'); setAiChannel('agent'); openDirector() },
+    openScene: () => { showScene(); setAiChannel('agent'); openDirector() },
     openPlan: () => { openWorkspace('chat') },
     openAsset: (id: string) => { setAssetFocus(id); openWorkspace('assets') },
   }
-  const taskLabel = approval ? '等待确认' : chat.sending ? '执行中' : '星尘智能体'
+  const role=workspaceMeta[workspace].label
+  const taskLabel = workspace==='chat'?(approval ? '等待确认' : chat.sending ? '执行中' : '项目总指挥'):role+'智能体'
+  const aspect=plan?.target.resolution? plan.target.resolution[0]/plan.target.resolution[1]:16/9
+  const workerProps={...chatProps,role,project:chat.currentWorkspace,selection:role==='场景'?selection:{workspace:'',id:null}}
+  const projects=[...chat.workspaces.filter(w=>w.available), ...chat.sessions.filter(s=>s.workspace.startsWith('direct:')).map(s=>({id:s.workspace,name:s.title}))]
+  if(!projects.some(p=>p.id===chat.currentWorkspace))projects.push({id:chat.currentWorkspace,name:'直接对话'})
+  const switchProject=(id:string)=>{
+    if(chat.busy)return
+    const thread=chat.sessions.find(s=>s.workspace===id)
+    if(thread)chat.openSession(thread.id)
+    else chat.startNewSession(id)
+    setEngineMode('preview');setDrawer(false);production.show(false);production.confirm(false)
+  }
   return (
-    <div className="app">
+    <div className="app" onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+      onDrop={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}>
       <div className="grain-overlay" aria-hidden="true" />
       <aside className="sidebar">
         <div className="sidebar-brand">
@@ -710,11 +774,11 @@ function App() {
         <button
           className="session-new"
           onClick={() => { if (workspace !== 'chat') openWorkspace('chat'); chat.startNewSession() }}
-          disabled={chat.sending}
-          title="新建会话"
+          disabled={chat.busy}
+          title="新建直接对话"
         >
           <Plus size={15} />
-          <span>新建会话</span>
+          <span>新对话</span>
         </button>
 
         <nav className="sidebar-nav sidebar-functions" aria-label="功能导航">
@@ -733,74 +797,9 @@ function App() {
           })}
         </nav>
 
-        <div className="sidebar-section-head">
-          <span>工作区</span>
-          <button
-            className="section-add"
-            title="新建工作区文件夹"
-            aria-label="新建工作区文件夹"
-            onClick={() => {
-              const name = window.prompt('新建工作区文件夹名称（会在工程目录 工作区/ 下建真实文件夹）', '新工作区')
-              if (!name) return
-              void chat.createWorkspace(name).catch((error) => window.alert(String((error as Error).message || error)))
-            }}
-          >
-            <Plus size={13} />
-          </button>
-        </div>
-        <div className="workspace-list" role="list" aria-label="工作区文件夹">
-          {chat.workspaces.length === 0 ? (
-            <p className="sidebar-empty">还没有工作区，点右上角 + 新建文件夹。</p>
-          ) : chat.workspaces.map((item) => (
-            <button
-              key={item.name}
-              role="listitem"
-              className={'workspace-item' + (chat.currentWorkspace === item.name ? ' is-active' : '')}
-              onClick={() => chat.selectWorkspace(item.name)}
-              title={item.path}
-            >
-              <FolderOpen size={15} />
-              <span className="workspace-name">{item.name}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="sidebar-section-head"><span>会话</span><span>{chat.sessions.length}</span></div>
-        <div className="sidebar-sessions" role="list" aria-label="会话列表">
-          {chat.sessions.length === 0 ? (
-            <p className="sidebar-empty">还没有会话，点上面「新建会话」开始。</p>
-          ) : chat.sessions.map((session) => (
-            <div
-              key={session.id}
-              role="button"
-              tabIndex={0}
-              className={'session-item' + (workspace === 'chat' && session.id === chat.activeId ? ' is-active' : '')}
-              onClick={() => { chat.openSession(session.id); if (workspace !== 'chat') openWorkspace('chat') }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  chat.openSession(session.id)
-                  if (workspace !== 'chat') openWorkspace('chat')
-                }
-              }}
-              title={session.title}
-            >
-              <span className="session-title">{session.title}</span>
-              <button
-                className="session-del"
-                onClick={(event) => { event.stopPropagation(); chat.deleteSession(session.id) }}
-                disabled={chat.sending}
-                title="删除该会话"
-                aria-label={`删除会话：${session.title}`}
-              >
-                <Trash2 size={12} />
-              </button>
-            </div>
-          ))}
-        </div>
+        <ConversationTree chat={chat} home={workspace === 'chat'} show={() => openWorkspace('chat')} />
 
         <div className="sidebar-foot">
-          <Transfer desktop={desktop} busy={chat.sending || patchApplying} />
           <span className="muted-note">{desktop ? '桌面版 1.0 · 本机工程' : '网页版 · 本机工程'}</span>
         </div>
       </aside>
@@ -812,19 +811,27 @@ function App() {
               const Icon = workspaceMeta[workspace].icon
               return <Icon size={15} />
             })()}
-            <span>{workspaceMeta[workspace].label}</span>
+            <span>{workspace === 'chat' ? chat.folder?.name || '直接对话' : workspaceMeta[workspace].label}</span>
+            {workspace!=='chat'&&workspace!=='scene'&&<select className="project-picker" aria-label="当前项目" disabled={chat.busy} value={chat.currentWorkspace} onChange={e=>switchProject(e.target.value)}>
+              {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>}
+            {workspace === 'chat' && <span className="thread-breadcrumb">{chat.sessions.find(s => s.id === chat.activeId)?.title || '新对话'}</span>}
           </div>
           <span className="spacer" />
           {workspace === 'chat' ? <span className="agent-label"><Sparkles size={14} />{taskLabel}</span> :
             <button className={'text-button agent-launch' + (approval ? ' waiting' : '')}
-              onClick={() => workspace === 'scene' ? openDirector() : setDrawer(!drawer)}>
+              onClick={() => {production.show(false);if(workspace==='scene')openDirector();else setDrawer(!drawer)}}>
               <Sparkles size={14} />{taskLabel}
             </button>}
+          {(workspace==='chat'||department)&&<button className={'files-toggle'+(production.open?' is-on':'')} aria-expanded={production.open} onClick={()=>{setDrawer(false);production.show(!production.open);production.confirm(false)}}><ListChecks size={15}/>{department?department+'任务':'项目清单'} {production.rows.filter(r=>!department||department===r.kind).length||''}</button>}
+          {workspace === 'chat' && <button className={'files-toggle' + (!production.open&&sceneOpen ? ' is-on' : '')} aria-expanded={!production.open&&sceneOpen} onClick={() => { setSceneOpen(production.open||!sceneOpen); production.show(false);production.confirm(false) }}>
+            <Layers3 size={15} />{!production.open&&sceneOpen ? '收起场景' : '场景'}</button>}
           {workspace === 'scene' && (
             <>
               <span className="chip">{fps} FPS</span>
               <span className="chip">{plan?.target.resolution ? `${plan.target.resolution[0]} × ${plan.target.resolution[1]}` : '1280 × 720'}</span>
-              <span className="chip" title="本机场景状态版本">{sceneState.version}</span>
+              {!hasSceneDoc && <span className="chip" title="本机场景状态版本">{sceneState.version}</span>}
+              {hasSceneDoc && <span className="chip" title="scene.json 里的物件数量">场景物件 {sceneDocItems.length}</span>}
               <span
                 className={'gateway ' + (gatewayAvailable ? 'is-online' : 'is-offline')}
                 title="星尘智能体配置状态"
@@ -836,6 +843,7 @@ function App() {
                 {gatewayChecking ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
                 {gatewayChecking ? '检查中' : '检查配置'}
               </button>
+              {hasSceneDoc ? <span className="chip">{sceneSaving ? '保存中…' : liveScene.error ? '同步异常' : liveScene.snapshot?.exists ? '自动保存' : '等待搭建'}</span> : <>
               <button className="text-button" onClick={saveProject}>
                 <Save size={14} />
                 保存
@@ -844,16 +852,18 @@ function App() {
                 <Trash2 size={14} />
                 重置
               </button>
+              </>}
             </>
           )}
         </header>
 
+        {department&&production.open&&<Production key={department} focus={department} p={production} go={goProduction}/>}
         {drawer && workspace !== 'chat' && workspace !== 'scene' && (
           <aside className="agent-drawer">
-            <header><Sparkles size={15} />星尘智能体 · {workspaceMeta[workspace].label}
+            <header><Sparkles size={15} />{taskLabel} · {chat.folder?.name||"直接对话"}
               <span className="spacer" /><button className="icon-button" onClick={() => setDrawer(false)} aria-label="关闭智能体"><X size={16} /></button>
             </header>
-            <PlanChat {...chatProps} compact />
+            <WorkerChat key={role+chat.currentWorkspace} {...workerProps} />
           </aside>
         )}
         {gateNotice && (
@@ -866,11 +876,20 @@ function App() {
           </div>
         )}
 
+        {(devicesVisited || workspace === 'devices') && <div className="device-container" hidden={workspace !== 'devices'}>
+          <DeviceStudio workspace={chat.currentWorkspace} onScene={showScene} onOpenAssets={() => openWorkspace('assets')} />
+        </div>}
         {workspace === 'chat' ? (
           <div className="chat-page">
             <div className="chat-page-body">
               <PlanChat {...chatProps} hideHistory />
-              <WorkspaceFiles chat={chat} />
+              {production.open&&<Production key={chat.activeId||chat.currentWorkspace} p={production} go={goProduction}/>}
+              {!production.open&&sceneOpen && (
+                <Suspense fallback={<aside className="workspace-panel scene-panel"><div className="scene-panel-empty"><b>正在加载场景…</b></div></aside>}>
+                  <ChatScenePanel aspect={aspect} live={liveScene} selected={docSelected} onSelect={setDocSelected} onOpenScene={showScene} />
+                </Suspense>
+              )}
+
             </div>
           </div>
         ) : workspace === 'characters' ? (
@@ -900,10 +919,8 @@ function App() {
               </button>
             </div>
           </section>
-        ) : workspace === 'devices' ? (
-          <DeviceStudio onOpenAssets={() => openWorkspace('assets')} />
-        ) : workspace === 'assets' ? (
-          <AssetLibrary key={assetFocus} focus={assetFocus} />
+        ) : workspace === 'devices' ? null : workspace === 'assets' ? (
+          <AssetLibrary onPlace={asset => void place(asset)} key={assetFocus} focus={assetFocus} />
         ) : workspace === 'film' ? (
           <FilmStage />
         ) : (
@@ -911,22 +928,20 @@ function App() {
             <div className={'stage ' + (dockOpen ? '' : 'is-dock-closed')}>
               <section className="viewport">
                 <div className="viewport-head">
-                  <div className="segmented" role="group" aria-label="场景来源">
-                    <button className={engineMode === 'playcanvas' ? 'is-active' : ''} onClick={() => setEngineMode('playcanvas')}>
-                      PlayCanvas 编辑器
-                    </button>
-                    <button className={engineMode === 'preview' ? 'is-active' : ''} onClick={() => setEngineMode('preview')}>
-                      程序化预览
-                    </button>
-                  </div>
+                  <select aria-label="项目场景" className="project-picker" disabled={chat.busy} value={chat.currentWorkspace} onChange={e=>switchProject(e.target.value)}>
+                    {projects.map(p=><option key={p.id} value={p.id}>{p.name} · 项目场景</option>)}
+                  </select>
+                  <select className="project-picker tools" aria-label="场景工具" value={engineMode} onChange={e=>setEngineMode(e.target.value as EngineMode)}>
+                    <option value="preview">工作台场景</option><option value="demo">示例车间</option><option value="playcanvas">PlayCanvas 编辑器</option>
+                  </select>
                   <span className="viewport-object">
                     <span className="obj-tag">OBJ</span>
-                    {objectLabels[selectedId]}
-                    <code>{selectedId}</code>
+                    {hasSceneDoc ? (selectedItem?.name || docSelected || '未选中物件') : objectLabels[selectedId]}
+                    <code>{hasSceneDoc ? (docSelected ?? liveScene.snapshot?.workspace?.name ?? 'scene.json') : selectedId}</code>
                   </span>
                   <span className="spacer" />
                   {engineMode === 'preview' && (
-                    <button className="text-button" onClick={() => setResetToken((token) => token + 1)}>
+                    <button className="text-button" onClick={() => {sessionStorage.removeItem("view:"+chat.currentWorkspace);setResetToken((token) => token + 1)}}>
                       <RotateCcw size={14} />
                       重置视角
                     </button>
@@ -939,6 +954,20 @@ function App() {
                 <div className="viewport-body">
                   {engineMode === 'playcanvas' ? (
                     <iframe key={playCanvasProbe.retryKey} ref={playCanvasFrameRef} className="playcanvas-frame" src={`${playCanvasUrl}${playCanvasUrl.includes('?') ? '&' : '?'}ui=focus`} title="PlayCanvas 开源编辑器" />
+                  ) : hasSceneDoc && liveScene.snapshot ? (
+                    <Suspense fallback={<div className="canvas-loading">正在加载工作台场景…</div>}>
+                      <SceneDocCanvas
+                        key={chat.currentWorkspace + ':' + resetToken}
+                        aspect={aspect}
+                        models={liveScene.snapshot.models}
+                        scene={liveScene.snapshot.scene}
+                        workspaceId={liveScene.snapshot.workspace?.id}
+                        selectedId={docSelected}
+                        onSelect={setDocSelected}
+                      />
+                    </Suspense>
+                  ) : hasSceneDoc ? (
+                    <div className="canvas-loading">{liveScene.error || '正在同步当前工作区…'}</div>
                   ) : (
                     <Suspense fallback={<div className="canvas-loading">正在加载三维预览…</div>}>
                       <SceneCanvas selectedId={selectedId} sceneState={sceneState} resetToken={resetToken} />
@@ -955,14 +984,19 @@ function App() {
                   )}
                   {engineMode === 'preview' && (
                     <div className="viewport-overlay">
-                      <span>CAM 01 · 监控机位</span>
-                      <span>拖动旋转 · 滚轮缩放</span>
+                      <span>{sceneDocItems.length ? '工作台场景 · 实时同步' : '场景为空 · 在右侧 AI 编辑中描述要搭建的物件'}</span>
+                      <span>{hasSceneDoc ? '拖动旋转 · 滚轮缩放 · 点击选中物件' : '拖动旋转 · 滚轮缩放'}</span>
                     </div>
+                  )}
+                  {hasSceneDoc && (liveScene.error || !!liveScene.snapshot?.warnings.length) && (
+                    <div className="scene-doc-error"><CircleAlert size={14} />{liveScene.error || liveScene.snapshot?.warnings[0]}</div>
                   )}
                 </div>
 
                 <div className="viewport-foot">
-                  <span>{engineMode === 'playcanvas' ? 'PlayCanvas 原生界面，外层不叠加控件' : 'Three.js 程序化预览，非最终资产'}</span>
+                  <span>{engineMode === 'playcanvas' ? 'PlayCanvas 原生界面，外层不叠加控件' : hasSceneDoc
+                    ? `工作台场景 · ${sceneDocItems.length} 个物件 · 来自「${liveScene.snapshot?.workspace?.name ?? '工作区'}」· 智能体写入 scene.json 后自动出现`
+                    : '示例车间 · 与当前项目分开显示'}</span>
                   <span className="spacer" />
                   {patchApplying && <span className="state-warn">等待 PlayCanvas 回执…</span>}
                   {!patchApplying && patchError && (
@@ -971,7 +1005,7 @@ function App() {
                       {patchError}
                     </span>
                   )}
-                  {!patchApplying && !patchError && <span className="muted-note">待应用补丁 {pendingPatches.length}</span>}
+                  {!hasSceneDoc && !patchApplying && !patchError && <span className="muted-note">待应用补丁 {pendingPatches.length}</span>}
                 </div>
               </section>
 
@@ -987,7 +1021,36 @@ function App() {
                     </button>
                   </div>
 
-                  {dockTab === 'inspector' ? (
+                  {dockTab === 'inspector' && hasSceneDoc ? (
+                    <div className="dock-body">
+                      <section className="block">
+                        <h3>当前场景 · {allSceneItems.length} 个物件</h3>
+                        {!allSceneItems.length && <p className="muted-note">让智能体搭建场景，或从资产库加入模型。</p>}
+                        <div className="object-list live-objects">
+                          {allSceneItems.map(item => <button key={item.id} className={'object-item ' + (docSelected === item.id ? 'is-selected' : '')}
+                            onClick={() => setDocSelected(item.id)}>
+                            <span className="object-name">{item.name || item.id}</span>
+                            <span className="object-note">{item.visible ? item.type : '已隐藏'}</span><code>{item.id}</code>
+                          </button>)}
+                        </div>
+                      </section>
+                      {selectedItem && <section className="block" key={selectedItem.id}>
+                        <h3>{selectedItem.name || selectedItem.id}</h3>
+                        <button className="text-button" disabled={sceneSaving || chat.sending} onClick={() => void editScene('visible', !selectedItem.visible)}>
+                          {selectedItem.visible ? '隐藏物件' : '显示物件'}
+                        </button>
+                        <fieldset className="field-grid live-transform" disabled={sceneSaving || chat.sending}>
+                          {(['position','rotation','scale'] as const).map(key => (['X','Y','Z'] as const).map((axis, i) => (
+                            <label key={key + axis}><span>{key[0].toUpperCase() + axis}</span>
+                              <TransformInput value={selectedItem[key][i]} step={key === 'rotation' ? 5 : 0.1}
+                                onCommit={value => void editScene(key, value, i)} />
+                            </label>)))}
+                        </fieldset>
+                        <p className="muted-note">位置（米）· 旋转（度）· 缩放。回车或移开焦点自动保存。</p>
+                        <button className="text-button block-action" onClick={openDirector}>让 AI 修改选中物件</button>
+                      </section>}
+                    </div>
+                  ) : dockTab === 'inspector' ? (
                     <div className="dock-body">
                       <section className="block">
                         <h3>当前镜头 · 第 {currentFrame} 帧</h3>
@@ -1123,10 +1186,10 @@ function App() {
                             设备建模
                           </button>
                           <button className={aiChannel === 'agent' ? 'is-active' : ''} onClick={() => setAiChannel('agent')}>
-                            智能体
+                            场景智能体
                           </button>
                         </div>
-                        <div className="agent-target">{objectLabels[selectedId]} · {frameLabel}</div>
+                        <div className="agent-target">{hasSceneDoc ? selectedItem?.name || docSelected || '当前工作区场景' : objectLabels[selectedId]} · {frameLabel}</div>
                       </div>
                       <div>
                       {aiChannel === 'blender' && blenderReady === false && (
@@ -1136,7 +1199,7 @@ function App() {
                         <p className="channel-warn">Sculta 引擎不可用，请检查本机安装。</p>
                       )}
                       </div>
-                      <PlanChat {...chatProps} compact sceneOpen examples={channelExamples[aiChannel]} placeholder={channelPlaceholder[aiChannel]} />
+                      <WorkerChat key={role+chat.currentWorkspace} {...workerProps} channel={aiChannel} sceneOpen examples={channelExamples[aiChannel]} placeholder={channelPlaceholder[aiChannel]} />
                     </div>
                   )}
                 </aside>
@@ -1233,9 +1296,9 @@ function App() {
         )}
 
         <footer className="statusbar">
-          <span>{workspace === 'scene' ? (engineMode === 'playcanvas' ? 'PlayCanvas 开源编辑器' : 'Three.js 程序化预览') : workspaceMeta[workspace].status}</span>
-          {workspace === 'chat' && <span className="status-workspace" title={chat.workspaceDir ?? '会话工作区'}>{chat.workspaceDir ? '工作区 ' + chat.workspaceDir : '会话工作区 · 新会话自动创建文件夹'}</span>}
-          <span>场景清单 {manifestInfo.assets} 项</span>
+          <span>{workspace === 'scene' ? (engineMode === 'playcanvas' ? 'PlayCanvas 开源编辑器' : hasSceneDoc ? '工作台场景 · 实时同步' : '示例车间') : workspaceMeta[workspace].status}</span>
+          {workspace === 'chat' && <span className="status-workspace" title={chat.workspaceDir ?? '会话工作区'}>{chat.workspaceDir ? '工作区 ' + chat.workspaceDir : '直接对话 · 独立素材目录'}</span>}
+          <span>{hasSceneDoc ? '当前场景 ' + sceneDocItems.length + ' 项' : '场景清单 ' + manifestInfo.assets + ' 项'}</span>
           <span>{plan ? `已审核方案 ${plan.shots.length} 镜 / ${plan.actions.length} 动作 / ${plan.openQuestions.length} 待核实` : draftPlan ? '方案待人工审核' : '方案未载入'}</span>
           <span className="spacer" />
           {storageError && <span className="state-error">{storageError}</span>}

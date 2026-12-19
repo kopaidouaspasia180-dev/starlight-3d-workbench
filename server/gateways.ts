@@ -11,6 +11,7 @@ import { createBlenderGateway } from './blender.js'
 import { createScultaGateway } from './sculta.js'
 import { createPiAgentGateway } from './pi-agent.js'
 import { createOpenCodeGateway } from './opencode.js'
+import { createSceneGateway } from './scene.js'
 import { createVideoDigestGateway } from './video.js'
 import { transcribeMediaFile } from './audio.js'
 
@@ -67,6 +68,7 @@ export function workbenchGateways(projectRoot: string, resources: string, config
   baseUrl: string
   apiKey: string
   model: string
+  pickFolder?: () => Promise<string | undefined>
   planFile?: string
 }) {
   const { baseUrl: llmBaseUrl, apiKey: llmApiKey } = config
@@ -273,6 +275,7 @@ export function workbenchGateways(projectRoot: string, resources: string, config
   return [
     createPiAgentGateway(projectRoot, config, runPlanValidator, schemaPath),
     createOpenCodeGateway(projectRoot, resources, config),
+    createSceneGateway(projectRoot),
     createVideoDigestGateway(),
     planChatGateway(), attachGateway(), createLibraryGateway(projectRoot), createDeviceGateway(projectRoot),
     createBlenderGateway(), createScultaGateway(), planGateway(),

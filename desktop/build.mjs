@@ -67,14 +67,17 @@ function notice(path,name) {
 for (const dep of deps) notice(join(root,'node_modules',dep),dep)
 const editorPkg = require(join(editor,'package.json'))
 for (const dep of [...Object.keys(editorPkg.dependencies||{}),'playcanvas','monaco-editor']) notice(join(editor,'node_modules',dep),dep)
-const iconset = join(out,'Starlight.iconset')
-mkdirSync(iconset)
-for (const size of [16,32,128,256,512]) for (const scale of [1,2]) {
-  const side = String(size * scale)
-  execFileSync('/usr/bin/sips',['-z',side,side,join(web,'starlight-mark-v3.png'),'--out',join(iconset,'icon_'+size+'x'+size+(scale===1?'':'@2x')+'.png')])
-}
 const icon = join(out,'Starlight.icns')
-execFileSync('/usr/bin/iconutil',['-c','icns',iconset,'-o',icon])
+if (process.env.STARLIGHT_ICNS) cpSync(process.env.STARLIGHT_ICNS, icon)
+else {
+  const iconset = join(out,'Starlight.iconset')
+  mkdirSync(iconset)
+  for (const size of [16,32,128,256,512]) for (const scale of [1,2]) {
+    const side = String(size * scale)
+    execFileSync('/usr/bin/sips',['-z',side,side,join(web,'starlight-mark-v3.png'),'--out',join(iconset,'icon_'+size+'x'+size+(scale===1?'':'@2x')+'.png')])
+  }
+  execFileSync('/usr/bin/iconutil',['-c','icns',iconset,'-o',icon])
+}
 const copied = join(out,'electron')
 execFileSync('/usr/bin/ditto',[dist,copied])
 // Keep Electron's sample app out of the shipping bundle.

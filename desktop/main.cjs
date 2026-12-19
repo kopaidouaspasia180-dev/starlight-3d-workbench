@@ -36,7 +36,7 @@ async function choose() {
 function readModel(file) {
   const env = existsSync(file) ? parseEnv(readFileSync(file,'utf8')) : {}
   // 本机工具路径（语音转写等）不属于敏感信息，透传给宿主进程。
-  for (const key of ['STARLIGHT_WHISPER_MODEL','STARLIGHT_WHISPER_BIN','STARLIGHT_FFMPEG','STARLIGHT_FUNASR_PY','STARLIGHT_FUNASR_MODEL','STARLIGHT_FUNASR_HOME']) {
+  for (const key of ['STARLIGHT_IMAGE_BASE_URL','STARLIGHT_IMAGE_API_KEY','STARLIGHT_IMAGE_MODEL','STARLIGHT_BLENDER_BIN','STARLIGHT_WHISPER_MODEL','STARLIGHT_WHISPER_BIN','STARLIGHT_FFMPEG','STARLIGHT_FUNASR_PY','STARLIGHT_FUNASR_MODEL','STARLIGHT_FUNASR_HOME']) {
     if (env[key]) process.env[key] = env[key]
   }
   const baseUrl = (env.STARLIGHT_LLM_BASE_URL || '').trim().replace(/\/+$/, '')
@@ -101,7 +101,11 @@ function show() {
   w.webContents.on('will-navigate', (ev,url) => { if (new URL(url).origin !== origin) ev.preventDefault() })
   w.once('ready-to-show', () => w.show())
   w.on('closed', () => { if (win === w) win = null })
-  w.loadURL(origin + '/').catch(() => fail('工作台未能打开，请退出应用后重新启动。'))
+  let loaded=false
+  w.webContents.once('did-finish-load',()=>{loaded=true})
+  const retry=setTimeout(()=>{if(!w.isDestroyed()&&!loaded&&w.webContents.isLoadingMainFrame())w.reload()},18000)
+  w.once('closed',()=>clearTimeout(retry))
+  w.loadURL(origin + '/').catch(e => { if(!w.isDestroyed() && e.code!=='ERR_ABORTED')fail('工作台未能打开，请退出应用后重新启动。') })
 }
 async function boot() {
   mkdirSync(dataDir,{recursive:true,mode:0o700})
@@ -124,6 +128,13 @@ async function boot() {
     config = readModel(settings)
     endpoint(config)
   } catch { config = {baseUrl:'http://127.0.0.1:8091/v1',apiKey:'',model:''} }
+  config.pickFolder = async () => {
+    const { filePaths } = await dialog.showOpenDialog({
+      title: '添加工作区', message: '请选择可信文件夹。智能体将在这里工作，移除工作区会保留原文件。',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    return filePaths[0]
+  }
   const token = randomBytes(32).toString('hex')
   const resources = join(process.resourcesPath, 'runtime')
   const { start } = await import('./host.mjs')

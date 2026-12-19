@@ -1,0 +1,25 @@
+.workspace-panel.prod{width:clamp(300px,26vw,390px);padding:16px;background:#faf9fe;font-size:13px;color:#373550;gap:10px}
+.prod header,.prod section,.prod article>div,.prod button{display:flex;align-items:center;gap:7px}
+.prod section,.prod fieldset div{display:flex;justify-content:space-between;font-size:12px}
+.prod progress{width:100%;height:5px;accent-color:#7354d9}
+.prod button{padding:5px;border:0;background:none;color:#6556ad;border-radius:7px;cursor:pointer}
+.prod button:hover{background:#ece7fd}
+.prod button:disabled{opacity:.58;cursor:default}
+.prod-list{overflow:auto;flex:1;min-height:0}
+.prod-list header{margin:10px 0 4px}
+.prod article{background:white;border:1px solid #ece9f6;border-radius:10px;padding:7px;margin:5px 0}
+.prod input{accent-color:#7354d9}
+.prod article button.prod-name{flex:1;text-align:left;color:#312e49;overflow-wrap:anywhere}
+.prod small{color:#965910;background:#fff5e4;border-radius:6px;padding:3px 6px}
+.prod small[data-state="已入场"]{color:#107459;background:#def8ed}
+.prod small[data-state="可复用"],.prod small[data-state="生成中"]{color:#694aca;background:#efebff}
+.prod p{font-size:12px;color:#76728c;margin:4px 0;line-height:1.6;overflow-wrap:anywhere}
+.prod article p{margin-left:26px}
+.prod p[role=alert]{color:#b53242}
+.prod fieldset{margin:4px;display:grid;gap:6px;min-width:0;border:none;padding:0}
+.prod fieldset>*{width:100%;min-width:0;background:white;border:1px solid #ded9ea;border-radius:7px;padding:6px}
+.prod footer{border-top:1px solid #e5e2ef;padding-top:6px}
+.prod footer button{display:inline-flex;margin:3px 5px}
+.prod button.primary{margin:6px 0;justify-content:center;background:#6846cd;color:white;width:100%;padding:11px}
+.main>.prod{position:absolute;z-index:20;right:0;top:52px;bottom:30px;box-shadow:-6px 6px 28px #26105b13}
+.main:has(>.prod){position:relative}

@@ -11,6 +11,7 @@
  */
 
 import { execFile } from 'node:child_process'
+import { placeAsset } from './scene.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -144,7 +145,7 @@ export function createDeviceGateway(projectRoot: string) {
   const root = resolve(projectRoot, '..')
   // 任务状态落盘：dev server 热更新或重启后，前端仍能用同一个 id 继续查进度。
   const jobsFile = resolve(projectRoot, 'plan', '.device-jobs.json')
-  type Job = { id: string; kind: string; name: string; remoteId: string; status: string; progress: number; file?: string; error?: string }
+  type Job = { production?:boolean; workspace?: string; sceneError?: string; placed?: boolean; id: string; kind: string; name: string; remoteId: string; status: string; progress: number; file?: string; error?: string }
   const jobs = new Map<string, Job>()
   let loaded = false
   const loadJobs = async () => {
@@ -199,7 +200,7 @@ export function createDeviceGateway(projectRoot: string) {
             const id = submitted.id || submitted.task_id || submitted.uuid
             if (!id) throw new Error('生成服务没有返回任务号')
             await loadJobs()
-            jobs.set(id, { id, kind, name, remoteId: id, status: 'queued', progress: 0.02 })
+            jobs.set(id, { production:request.headers['x-production']==='1',workspace: String(request.headers['x-workspace'] ?? ''), id, kind, name, remoteId: id, status: 'queued', progress: 0.02 })
             await saveJobs()
             sendJson(response, 200, { id, status: 'queued', kind, name })
           } catch (problem) {
@@ -227,13 +228,20 @@ export function createDeviceGateway(projectRoot: string) {
               const glbUrl = (typeof output === 'string' ? output : output.model_url ?? output.glb ?? output.model ?? output.file) as string | undefined
               if (!glbUrl) throw new Error('生成完成但没有模型下载地址')
               // Node 的 fetch 走沙箱代理会卡在签名下载域名上；curl 继承本机代理配置，实测可用。
-              const target = safeTarget(root, job.kind, job.name)
+              const target = safeTarget(root, job.kind, job.production?job.name.slice(0,42)+"_"+job.id.slice(-12):job.name)
               if (!target) throw new Error('模型落盘路径不合法')
               await mkdir(resolve(root, job.kind === 'character' ? '09_人物模型' : '08_设备模型'), { recursive: true })
               await new Promise<void>((done, fail) => {
                 execFile('curl', ['-fLsS', '--max-time', '300', '-o', target, glbUrl], { maxBuffer: 1024 * 1024 }, (problem) => problem ? fail(problem) : done())
               })
               job.file = basename(target)
+            }
+            if (job.workspace && job.file && !job.placed) {
+              try {
+                placeAsset(projectRoot, job.workspace, job.kind + ':' + job.file,job.production?{name:job.name}:undefined)
+                job.placed = true
+                job.sceneError = undefined
+              } catch (e) { job.sceneError = (e as Error).message }
             }
             if (job.status === 'failed') job.error = String(info.message || info.error || '生成失败')
             await saveJobs()
@@ -243,7 +251,7 @@ export function createDeviceGateway(projectRoot: string) {
               progress: job.progress,
               kind: job.kind,
               name: job.name,
-              file: job.file ?? null,
+              file: job.file ?? null, workspace: job.workspace, placed: job.placed, sceneError: job.sceneError,
               error: job.error ?? null,
             })
           } catch (problem) {

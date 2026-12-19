@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import react from '@vitejs/plugin-react'
@@ -45,6 +47,11 @@ export default defineConfig({
   plugins: [
     charakuruEmbedGateway(), react(),
     ...workbenchGateways(projectRoot, projectRoot, {
+      pickFolder: process.platform !== 'darwin' ? undefined : async () => {
+        const script = 'try\nreturn POSIX path of (choose folder with prompt "请选择可信的工作区文件夹")\non error number -128\nreturn ""\nend try'
+        const { stdout } = await promisify(execFile)('/usr/bin/osascript', ['-e', script])
+        return stdout.trimEnd() || undefined
+      },
       baseUrl: llmBaseUrl, apiKey: llmApiKey, model: llmModel, planFile: process.env.STARLIGHT_PLAN_FILE,
     }),
   ],
@@ -52,6 +59,7 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.starlight-workspaces.local*', '**/工作区/**', '**/会话工作区/**'] },
   },
   build: {
     // three.js 只在「程序化预览」模式下按需加载，主包约 250 KB。

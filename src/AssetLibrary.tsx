@@ -1,6 +1,6 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Sparkles, Box, CircleAlert, Loader2, RotateCcw, Search, Clapperboard, Film, FileText } from 'lucide-react'
+  Sparkles, Box, CircleAlert, Loader2, RotateCcw, Search, Clapperboard, Film, FileText, Upload, Download, Trash2 } from 'lucide-react'
 import { assetFileUrl, fetchAssets, formatBytes } from './lib/libraryClient'
 import type { AssetIndex, AssetItem } from './lib/libraryClient'
 import type { PreviewStats } from './AssetPreview'
@@ -124,7 +124,7 @@ function ReferenceTab() {
   )
 }
 
-export default function AssetLibrary({ focus }: { focus?: string }) {
+export default function AssetLibrary({ focus, onPlace }: { focus?: string; onPlace: (id: string) => void }) {
   const [tab, setTab] = useState<'assets' | 'reference'>('assets')
   const [index, setIndex] = useState<AssetIndex | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -133,6 +133,10 @@ export default function AssetLibrary({ focus }: { focus?: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [resetToken, setResetToken] = useState(0)
   const [measured, setMeasured] = useState<{ id: string; value: PreviewStats } | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [importError, setImportError] = useState('')
+  const importRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     void fetchAssets()
@@ -154,6 +158,68 @@ export default function AssetLibrary({ focus }: { focus?: string }) {
   }, [index, source, query])
 
   const selected: AssetItem | null = useMemo(() => items.find((item) => item.id === selectedId) ?? items[0] ?? null, [items, selectedId])
+
+  /** 导入本地 .glb/.fbx 到资产库「10_导入资产」，成功后选中它。 */
+  const importModels = async (list: FileList | null) => {
+    const files = Array.from(list ?? [])
+    if (!files.length || importing) return
+    setImporting(true); setImportError(''); setNotice('')
+    const done: string[] = []
+    for (const file of files) {
+      if (!/\.(glb|fbx)$/i.test(file.name)) { setImportError('只支持 .glb 或 .fbx 模型：' + file.name); continue }
+      try {
+        const response = await fetch('/api/assets/import', {
+          method: 'POST', headers: { 'X-File-Name': encodeURIComponent(file.name) }, body: file,
+        })
+        const data = await response.json().catch(() => ({})) as { error?: string; file?: string }
+        if (!response.ok || !data.file) throw Error(data.error || `导入失败（${response.status}）`)
+        done.push(data.file)
+      } catch (problem) {
+        setImportError(file.name + '：' + (problem instanceof Error ? problem.message : String(problem)))
+      }
+    }
+    if (done.length) {
+      try {
+        const data = await fetchAssets()
+        setIndex(data)
+        setTab('assets'); setSource('all'); setQuery(''); setSelectedId('imported:' + done[done.length - 1])
+        setNotice(`已导入 ${done.length} 件：${done.join('、')}`)
+      } catch (problem) {
+        setImportError('导入完成但刷新列表失败：' + (problem instanceof Error ? problem.message : String(problem)))
+      }
+    }
+    setImporting(false)
+    if (importRef.current) importRef.current.value = ''
+  }
+
+  const exportSelected = () => {
+    if (!selected) return
+    const link = document.createElement('a')
+    link.href = '/api/assets/export?id=' + encodeURIComponent(selected.id)
+    link.download = selected.file
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setNotice('已开始导出：' + selected.file)
+  }
+
+  /** 删除选中资产：从磁盘移除模型文件，不可恢复。 */
+  const deleteSelected = async () => {
+    if (!selected) return
+    if (!window.confirm(`删除资产「${selected.label}」？\n会从磁盘删掉模型文件 ${selected.file}，无法恢复。`)) return
+    try {
+      const response = await fetch('/api/assets/file?id=' + encodeURIComponent(selected.id), { method: 'DELETE' })
+      const data = await response.json().catch(() => ({})) as { error?: string }
+      if (!response.ok) throw Error(data.error || `删除失败（${response.status}）`)
+      const data2 = await fetchAssets()
+      setIndex(data2)
+      setSelectedId(null)
+      setNotice('已删除：' + selected.file)
+      setImportError('')
+    } catch (problem) {
+      setImportError('删除失败：' + (problem instanceof Error ? problem.message : String(problem)))
+    }
+  }
 
   const selectedKey = selected?.id ?? ''
   const stats = measured && measured.id === selectedKey ? measured.value : null
@@ -223,9 +289,26 @@ export default function AssetLibrary({ focus }: { focus?: string }) {
             <Search size={14} />
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜名称或文件名" />
           </label>
+          <div className="library-tools">
+            <button className="solid-button is-small" disabled={importing} onClick={() => importRef.current?.click()} title="导入本地 .glb / .fbx 模型到资产库">
+              {importing ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
+              {importing ? '导入中…' : '导入'}
+            </button>
+            <button className="solid-button is-small" disabled={!selected || importing} onClick={exportSelected} title="把选中的模型导出到本机下载目录">
+              <Download size={14} />
+              导出
+            </button>
+            <input ref={importRef} type="file" accept=".glb,.fbx" multiple hidden onChange={(event) => void importModels(event.target.files)} />
+          </div>
         </div>
 
         <div className="library-filters">
+          {(notice || importError) && (
+            <div className={'library-alert library-toast' + (importError ? ' is-error' : '')} role="status">
+              {importError ? <CircleAlert size={15} /> : <Box size={15} />}
+              <span>{importError || notice}</span>
+            </div>
+          )}
           <button className={'pill ' + (source === 'all' ? 'is-active' : '')} onClick={() => setSource('all')}>
             全部
             <span>{index.items.length}</span>
@@ -273,6 +356,10 @@ export default function AssetLibrary({ focus }: { focus?: string }) {
                 <h3>{selected.label}</h3>
                 <span className="library-detail-file">{selected.file}</span>
               </div>
+              {selected.ext === 'glb' && <button className="solid-button is-small" onClick={() => onPlace(selected.id)}>加入场景</button>}
+              <button className="icon-button danger" onClick={() => void deleteSelected()} title="删除这个模型文件" aria-label="删除资产">
+                <Trash2 size={15} />
+              </button>
               <button className="icon-button" onClick={() => setResetToken((token) => token + 1)} title="重置视角" aria-label="重置视角">
                 <RotateCcw size={15} />
               </button>

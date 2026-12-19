@@ -3718,3 +3718,173 @@
   white-space: pre-wrap;
   color: var(--ink-2);
 }
+
+/* 场景实景面板（对话页右侧）：智能体写进 scene.json 的物件在这里实时出现 */
+.scene-panel {
+  width: 340px;
+  gap: 8px;
+}
+
+.scene-panel .text-button {
+  padding: 2px 6px;
+}
+
+.scene-panel-view {
+  flex: 1;
+  min-height: 220px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgb(124 58 237 / 0.18);
+  background: #17152b;
+}
+
+.scene-panel-view .scene-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.scene-panel-empty {
+  height: 100%;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 18px;
+  text-align: center;
+  color: #c9c4f5;
+}
+
+.scene-panel-empty b {
+  font-size: 13px;
+  color: #ece9ff;
+}
+
+.scene-panel-empty span {
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: #a9a2d8;
+}
+
+.scene-panel-empty code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: #d6d0ff;
+}
+
+.scene-panel-selected {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.scene-panel-selected code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  color: #5b21b6;
+}
+
+.scene-panel-warn {
+  margin: 0;
+  font-size: 10.5px;
+  color: #b45309;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-doc-error {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 70%;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgb(220 38 38 / 0.88);
+  color: #fff;
+  font-size: 11.5px;
+}
+
+.files-toggle.is-on {
+  color: #5b21b6;
+  background: rgb(124 58 237 / 0.1);
+}
+.device-container { min-height: 0; overflow: auto; }
+.device-container > .device-studio { min-height: 100%; }
+.scene-choice { width: 100%; padding: 8px; background: white; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--ink); }
+.scene-receipt { display: flex; gap: 8px; align-items: center; padding: 6px 12px; background: var(--ok-soft); color: var(--ok); font-size: 12px; border-radius: 9px; }
+.scene-receipt button { margin-left: auto; }
+.live-objects { max-height: 36vh; overflow-y: auto; }
+.live-transform { min-width: 0; border: none; margin: 6px 0; padding: 0; }
+.scene-doc-canvas { position: relative; overflow: hidden; }
+.scene-doc-canvas canvas { display: block; width: 100%; height: 100%; }
+.scene-load-error { position: absolute; bottom: 36px; left: 10px; right: 10px; font-size: 12px; background: #512932ed; border-radius: 8px; padding: 8px 12px; color: white; pointer-events: none; }
+@media (max-width: 1250px) { .workspace-panel.scene-panel { width: 290px; } }
+.worker-thread{min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.worker-thread>.chat{min-height:0;flex:1}
+.brief{color:#615797;background:#f3f1fc;border:1px solid #ded9f3;border-radius:10px;font-size:12px;padding:9px;margin:6px;max-height:155px;overflow:auto;flex:none;overflow-wrap:anywhere}
+.brief summary{cursor:pointer;font-weight:600}
+.brief p{margin:8px 0 2px}
+.project-picker{font-size:13px;color:#5743a6;background:#f0edff;border:1px solid #ded7f8;border-radius:8px;padding:6px;max-width:185px;min-width:100px}
+.project-picker.tools{background:white;color:#514d66;max-width:128px}
+.scene-panel .scene-panel-view{flex:none;min-height:0;max-height:65%;width:100%}
+.scene-panel{overflow:auto}
+.scene-doc-canvas.scene-canvas{display:grid;place-items:center;background:#100f20}
+.scene-doc-canvas.scene-canvas canvas{grid-area:1/1}
+.viewport-head .viewport-object{min-width:0;overflow:hidden;white-space:nowrap}
+.viewport-head>.text-button{flex:none}
+
+/* 资产库：导入 / 导出按钮 */
+.library-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+
+.library-tools .solid-button.is-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* 资产库头部防挤压：标签不竖排、放不下就换行；提示条留在筛选行里不顶坏三行网格 */
+.library-head {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 10px;
+}
+.library-tabs {
+  flex: none;
+}
+.library-head .pill,
+.library-filters .pill {
+  white-space: nowrap;
+}
+.library-search {
+  flex: 0 1 250px;
+}
+.library-tools {
+  flex: none;
+}
+.library-toast {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 8px 12px;
+}
+.library-detail-head .icon-button.danger:hover {
+  color: #dc2626;
+  background: rgb(239 68 68 / 0.1);
+}
