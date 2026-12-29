@@ -1,0 +1,73 @@
+[hidden]{display:none!important}
+#modes{margin:0 0 0 16px}
+#modes button{padding:6px 17px}
+#motionPage{display:grid;grid-template-columns:minmax(0,1fr) clamp(308px,27vw,370px);gap:14px;height:calc(100vh - 64px);padding:16px;color:#241f47}
+.work,.inspector{min-height:0;background:white;border:1px solid #e1e2ee;border-radius:14px;padding:18px}
+.work{display:flex;flex-direction:column;min-width:0}
+.inspector{display:flex;flex-direction:column;overflow:auto}
+.actBar{display:flex;align-items:center;gap:8px}
+.actBar h1{font-size:19px}
+.actBar small{font-size:13px}
+#motionPage button,#motionPage select{font-size:13px;line-height:18px}
+#motionPage p,#motionPage small,#autosave,#reviewSheet p{color:#54526c;font-size:13px;line-height:1.65}
+#motionPage button:disabled{opacity:.57}
+#motionPage button[aria-pressed=true]{background:#efebff;color:#5034b0;border-color:#ccc2fa;font-weight:600}
+#motionPage button.primary,#reviewSheet button.primary{color:white;background:#5c40cb;font-weight:600}
+#motionPage button.primary:hover:enabled,#reviewSheet button.primary:hover:enabled{background:#4930ae}
+#monitor{flex:1;min-height:0;display:flex;gap:2px;border-radius:10px;overflow:hidden;background:#17152b;margin:14px 0}
+#viewport,#compare{flex:1;min-width:0;height:100%;object-fit:contain;position:relative}
+#viewport{display:grid;place-items:center;overflow:hidden;color:white}
+#viewport canvas{position:absolute;cursor:grab;touch-action:none;max-width:100%;max-height:100%}
+#viewport canvas:active{cursor:grabbing}
+#compare{display:grid;place-items:center;container-type:size}
+#source{background:#11111c;position:absolute;width:min(100cqw,112.5cqh);height:min(100cqh,88.889cqw);object-fit:cover;object-position:50% 52.5%}
+#compare.full #source{width:100%;height:100%;object-fit:contain}
+#fitReference{position:absolute;bottom:8px;right:8px;background:#1c1a32ed;color:white;border-color:#615f78}
+.transport output{font-size:13px;color:#524b75;white-space:nowrap}
+#track{margin:7px 0 12px;position:relative;height:29px}
+#scrub{width:100%;position:absolute;left:0;top:2px;cursor:pointer;margin:0}
+#pins{position:absolute;left:8px;right:8px;top:21px}
+#pins button{padding:0;border-radius:2px;position:absolute;width:10px;height:10px;transform:translateX(-50%) rotate(45deg);background:#8364dd;border:1px solid white}
+#pins button:hover{background:#37259b}
+#beats{display:flex;gap:6px}
+#beats button{flex:1;border:1px solid transparent;background:#f4f4fa;color:#464065;display:flex;justify-content:center;gap:7px;align-items:center;padding:8px 2px}
+#beats button:hover{background:#ece9ff}
+#beats time{font:12px -apple-system,sans-serif;font-variant-numeric:tabular-nums}
+.inspector label{grid-template-columns:64px minmax(0,1fr);margin:12px 0}
+#degrees label{grid-template-columns:56px minmax(0,1fr) 43px}
+#degrees output{min-width:0}
+#poseForm nav{margin:14px 0;background:#f2f2f8}
+#poseForm #cast button{padding:7px 4px}
+#poseForm #cast button[aria-pressed=true]{background:#fff}
+#poseForm .actBar button{flex:1;padding:7px 4px}
+.sub,#reviewBox{border-top:1px solid #e6e5ef;margin-top:16px;padding-top:4px}
+#reviewBox{padding-top:16px}
+#reviewBox p{margin:9px 0 12px}
+#review,#abortAct{width:100%;padding:11px}
+#reviewBox button:not(#review){margin-top:6px}
+#report{display:flex;flex-direction:column;gap:4px}
+#report button{text-align:left;color:#aa2c43;background:#fff2f3;border-color:#fbd2da}
+#autosave{min-height:21px}
+#actStatus.bad,#autosave.bad{color:#a12a42}
+#reviewSheet{width:min(1040px,94vw);max-height:94vh}
+#proofs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+#proofs button{padding:0 0 6px;overflow:hidden}
+#proofs img,#proofs canvas{width:100%;height:min(26vh,290px);object-fit:contain;background:#191826;margin-bottom:5px}
+#proofs img,#proofs.wide canvas{display:none}
+#proofs.wide img,#proofs:not(.wide) canvas{display:block}
+#screen{width:min(760px,90vw)}
+#player{display:block;width:100%;max-height:72vh;margin-top:12px}
+@media(max-width:1120px){#beats time{display:none}.transport{gap:5px}.transport button,#motionPage .actBar button{padding:6px}.work,.inspector{padding:13px}.work h1{font-size:17px}}
+@media(max-height:790px){#motionPage{padding:9px;gap:9px}.inspector label{margin:8px 0}#poseForm nav{margin:8px 0}.sub,#reviewBox{margin-top:10px;padding-top:8px}#reviewBox p{margin:5px 0 8px}}
+
+@media(max-height:745px){
+ .inspector{padding:10px 13px}
+ #motionPage .inspector select,#motionPage .inspector button{padding:5px 6px}
+ #poseForm #cast button{padding:5px}
+ .inspector label,#poseForm nav{margin:5px 0}
+ #motionPage .inspector p,#autosave{line-height:1.45;margin:5px 0}
+ .sub,#reviewBox{margin-top:6px;padding-top:5px}
+ #reviewSheet{padding:14px}
+ #proofs{margin:8px 0}
+ #proofs img,#proofs canvas{height:23vh}
+}

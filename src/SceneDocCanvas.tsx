@@ -1,3 +1,4 @@
+import {sample} from './lib/shots'
 // 数据驱动的三维场景：直接按工作区 scene.json（SceneDoc）渲染物件。
 // 智能体写入 scene.json 后，这里随文档更新自动重建，物件即时出现在场景里。
 import { useEffect, useRef, useState } from 'react'
@@ -7,6 +8,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { sceneAssetUrl, type SceneDoc, type SceneItem } from './lib/sceneDoc'
 
 type Props = {
+  onPart?:(v:any)=>void
+  part?:any
+  filmFrame?:number
+  tracks?:any[]
   scene: SceneDoc
   models: string
   workspaceId?: string
@@ -129,7 +134,7 @@ function modelLoader(workspace: string, src: string) {
   return new GLTFLoader(manager).setResourcePath(prefix)
 }
 
-export default function SceneDocCanvas({ scene, workspaceId, models, selectedId, onSelect, className, aspect=16/9 }: Props) {
+export default function SceneDocCanvas({ onPart,part,filmFrame,tracks,scene, workspaceId, models, selectedId, onSelect, className, aspect=16/9 }: Props) {
   const [gpuError, setGpuError] = useState('')
   const [problem, setProblem] = useState('')
   const mountRef = useRef<HTMLDivElement>(null)
@@ -143,6 +148,8 @@ export default function SceneDocCanvas({ scene, workspaceId, models, selectedId,
     loaded: SceneItem[]
     helper: THREE.Box3Helper | null
   } | null>(null)
+  const partRef=useRef(onPart)
+  partRef.current=onPart
   const selectRef = useRef(onSelect)
   const selectedRef = useRef(selectedId ?? null)
   useEffect(() => { selectRef.current = onSelect }, [onSelect])
@@ -168,9 +175,9 @@ export default function SceneDocCanvas({ scene, workspaceId, models, selectedId,
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.target.set(0, 1.2, 0)
     controls.enableDamping = true
-    controls.minDistance = 1.5
-    controls.maxDistance = 120
-    controls.maxPolarAngle = Math.PI * 0.495
+    controls.minDistance = .1
+    controls.maxDistance = 2000
+    controls.maxPolarAngle = Math.PI
     controls.update()
 
     three.add(new THREE.HemisphereLight('#e8e4ff', '#1c1a36', 1.6))
@@ -231,7 +238,12 @@ export default function SceneDocCanvas({ scene, workspaceId, models, selectedId,
         while (node && node.parent !== content) node = node.parent
         if (node?.userData?.sceneItemId) { picked = node; break }
       }
+      const hit=hits[0]?.object
+      const index=hit?.userData.slPart
       selectRef.current?.(picked ? (picked.userData.sceneItemId as string) : null)
+      if(picked&&hit&&index!==undefined){
+        partRef.current?.({node:index,name:hit.name,position:hit.position.toArray(),rotation:[hit.rotation.x,hit.rotation.y,hit.rotation.z].map(n=>n*180/Math.PI),scale:hit.scale.toArray()})
+      }
     }
     renderer.domElement.addEventListener('pointerdown', onPointerDown)
     renderer.domElement.addEventListener('pointerup', onPointerUp)
@@ -308,6 +320,11 @@ export default function SceneDocCanvas({ scene, workspaceId, models, selectedId,
           }
           gltf.scene.traverse((object) => {
             if (object instanceof THREE.Mesh) {
+              const idx=gltf.parser.associations.get(object)?.nodes
+              if(!item.grounded&&gltf.scene.children.length>1&&object.parent===gltf.scene&&idx!==undefined){
+                object.userData.slPart=idx
+                object.userData.slRest=object.matrix.clone()
+              }
               object.castShadow = true
               object.receiveShadow = true
               const materials = Array.isArray(object.material) ? object.material : [object.material]
@@ -369,12 +386,20 @@ export default function SceneDocCanvas({ scene, workspaceId, models, selectedId,
     }
 
     // 物件集合变化时自动取景；同一组物件只调位置时保持用户视角。
-    const signature = previousIds
+    const signature = previousIds+JSON.stringify(scene.camera??null)
     const lastFit = (ctx.content.userData.fitSignature as string | undefined) ?? ''
     if(signature!==lastFit || !ctx.content.userData.initialized){
       ctx.content.userData.initialized=true
       ctx.content.userData.manual=false
-      if(ctx.content.children.length)fitCamera(ctx)
+      if(scene.camera){
+        ctx.camera.position.fromArray(scene.camera.position)
+        ctx.controls.target.fromArray(scene.camera.target)
+        ctx.camera.fov=scene.camera.fov
+        ctx.camera.near=.02;ctx.camera.far=2000
+        ctx.camera.updateProjectionMatrix()
+        ctx.controls.update()
+        ctx.content.userData.manual=true
+      }else if(ctx.content.children.length){ctx.camera.fov=42;fitCamera(ctx)}
       const saved=JSON.parse(sessionStorage.getItem('view:'+workspaceId)||'null')
       if(saved?.ids===signature){
         ctx.camera.position.fromArray(saved.position)
@@ -409,6 +434,43 @@ export default function SceneDocCanvas({ scene, workspaceId, models, selectedId,
     ctx.helper = helper
   }, [selectedId])
 
+  useEffect(()=>{
+    const ctx=stateRef.current
+    if(!ctx||filmFrame===undefined||!tracks)return
+    for(const o of ctx.content.children){
+      if(o.userData.sceneItemId===selectedId||o.userData.hadPart){
+        o.userData.hadPart=!!part&&o.userData.sceneItemId===selectedId
+        o.traverse(node=>{
+          if(!node.userData.slRest)return
+          if(o.userData.hadPart&&node.userData.slPart===part.node){
+            node.position.fromArray(part.position)
+            node.rotation.set(toRadians(part.rotation[0]),toRadians(part.rotation[1]),toRadians(part.rotation[2]))
+            node.scale.fromArray(part.scale)
+          }else node.userData.slRest.decompose(node.position,node.quaternion,node.scale)
+        })
+      }
+      const k=sample(tracks,o.userData.sceneItemId,filmFrame)??scene.items.find(i=>i.id===o.userData.sceneItemId)
+      if(k){
+        o.position.fromArray(k.position)
+        o.rotation.set(toRadians(k.rotation[0]),toRadians(k.rotation[1]),toRadians(k.rotation[2]))
+        o.scale.fromArray(k.scale)
+      }
+    }
+    const selected=ctx.content.children.find(o=>o.userData.sceneItemId===selectedId)
+    if(ctx.helper&&selected){
+      const node=part?selected.getObjectByProperty('name',part.name):selected
+      if(node)ctx.helper.box.setFromObject(node)
+    }
+    const c=sample(tracks,'@camera',filmFrame)
+    if(c){
+      ctx.content.userData.manual=true
+      ctx.controls.target.fromArray(c.target)
+      ctx.camera.position.fromArray(c.position)
+      ctx.camera.fov=c.fov
+      ctx.camera.updateProjectionMatrix()
+      ctx.controls.update()
+    }
+  },[filmFrame,tracks,scene,part,selectedId])
   return <div className={'scene-canvas scene-doc-canvas ' + (className ?? '')} ref={mountRef} aria-label="工作台三维场景（实时同步自 scene.json）">
     {(gpuError || problem) && <div role="alert" className="scene-load-error">{gpuError || problem}</div>}
   </div>

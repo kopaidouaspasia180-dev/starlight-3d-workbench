@@ -1,3 +1,4 @@
+import ShotStudio from './ShotStudio'
 import {Production} from './Production'
 import {useProduction} from './useProduction'
 import {ListChecks} from 'lucide-react'
@@ -48,7 +49,7 @@ const SceneCanvas = lazy(() => import('./SceneCanvas'))
 const SceneDocCanvas = lazy(() => import('./SceneDocCanvas'))
 const ChatScenePanel = lazy(() => import('./ChatScenePanel'))
 
-type WorkspaceId = 'chat' | 'scene' | 'characters' | 'devices' | 'assets' | 'film'
+type WorkspaceId = 'chat' | 'scene' | 'characters' | 'devices' | 'assets' | 'film' | 'refine'
 type DockTab = 'inspector' | 'director'
 type EngineMode = 'preview' | 'playcanvas' | 'demo'
 
@@ -59,7 +60,8 @@ const workspaceMeta: Record<WorkspaceId, { label: string; status: string; icon: 
   devices: { label: '设备', status: '三维设备生成', icon: Bot },
   scene: { label: '场景', status: '场景编辑', icon: Layers3 },
   assets: { label: '资产库', status: '三维模型资产', icon: Box },
-  film: { label: 'UE5 成片', status: 'UE5 渲染成片', icon: MonitorPlay },
+  refine: { label: '人物与场景精修', status: '精修项目', icon: WandSparkles },
+  film: { label: '项目成片', status: '项目成片', icon: MonitorPlay },
 }
 
 const objectLabels: Record<ObjectId, string> = {
@@ -217,7 +219,7 @@ function persistProject(sceneState: SceneState, characterStaged: boolean, record
 function readWorkspaceHash(): WorkspaceId {
   const id = decodeURIComponent(window.location.hash.replace(/^#\/?/, '')) as WorkspaceId
   if (id === ('plan' as WorkspaceId)) return 'chat'
-  return (id === 'characters' || id === 'devices' || id === 'assets' || id === 'film' || id === 'chat' || id === 'scene') ? id : 'chat'
+  return ((desktop && id === 'refine') || id === 'characters' || id === 'devices' || id === 'assets' || id === 'film' || id === 'chat' || id === 'scene') ? id : 'chat'
 }
 
 /** 变换输入框：输入过程中只改草稿，失焦或回车才提交，避免每敲一个字符就发一条补丁。 */
@@ -323,6 +325,7 @@ function useServiceProbe(url: string, intervalMs = 4000) {
 }
 
 function App() {
+  const [shotOpen,setShotOpen]=useState(false)
   const [project] = useState<StoredProject>(loadProject)
   const [storedPlan] = useState<StoredPlan>(loadStoredPlan)
 
@@ -389,6 +392,23 @@ function App() {
   const [characterStaged, setCharacterStaged] = useState(project.characterStaged)
   const [records, setRecords] = useState<PatchRecord[]>(project.records)
   const [characterPageLoaded, setCharacterPageLoaded] = useState(false)
+  // 角色工作室是内嵌单页：后台把人物请求做完后（/api/requests/current 由有变无）自动刷新 iframe，让画面跳到新步骤；
+  // 另外给一个手动「刷新」按钮（只重载页面，不会丢数据）。
+  const [frameReload, setFrameReload] = useState(0)
+  const charJobRef = useRef(false)
+  useEffect(() => {
+    if (desktop || workspace !== 'characters') return
+    let stop = false
+    const poll = () => fetch('/api/requests/current', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then((d: any) => {
+      if (stop) return
+      const active = !!d
+      if (charJobRef.current && !active) setFrameReload(n => n + 1)
+      charJobRef.current = active
+    }).catch(() => {})
+    void poll()
+    const timer = setInterval(poll, 5000)
+    return () => { stop = true; clearInterval(timer) }
+  }, [workspace])
   const [sceneState, setSceneState] = useState<SceneState>(project.sceneState)
   const sceneStateRef = useRef(project.sceneState)
   const playCanvasFrameRef = useRef<HTMLIFrameElement>(null)
@@ -697,6 +717,7 @@ function App() {
       setEngineMode('preview')
     }
   }
+  const startDirector=()=>{showScene();setShotOpen(true)}
   const showScene = () => { setEngineMode('preview'); openWorkspace('scene'); void liveScene.refresh() }
   const place = async (asset: string) => {
     try {
@@ -743,7 +764,7 @@ function App() {
     openPlan: () => { openWorkspace('chat') },
     openAsset: (id: string) => { setAssetFocus(id); openWorkspace('assets') },
   }
-  const role=workspaceMeta[workspace].label
+  const role=workspace==='film'?'UE5 成片':workspaceMeta[workspace].label
   const taskLabel = workspace==='chat'?(approval ? '等待确认' : chat.sending ? '执行中' : '项目总指挥'):role+'智能体'
   const aspect=plan?.target.resolution? plan.target.resolution[0]/plan.target.resolution[1]:16/9
   const workerProps={...chatProps,role,project:chat.currentWorkspace,selection:role==='场景'?selection:{workspace:'',id:null}}
@@ -759,7 +780,7 @@ function App() {
   return (
     <div className="app" onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
       onDrop={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}>
-      <div className="grain-overlay" aria-hidden="true" />
+      <div className="grain-overlay"  aria-hidden="true" />
       <aside className="sidebar">
         <div className="sidebar-brand">
           <span className="brand-mark" role="img" aria-label="星际思维 Logo">
@@ -795,12 +816,16 @@ function App() {
               </button>
             )
           })}
+          {desktop && <button id="refinement-nav" className={'nav-item '+(workspace==='refine'?'is-active':'')} onClick={() => openWorkspace('refine')} title="人物与场景精修">
+            <WandSparkles size={16} />
+            <span>精修</span>
+          </button>}
         </nav>
 
         <ConversationTree chat={chat} home={workspace === 'chat'} show={() => openWorkspace('chat')} />
 
         <div className="sidebar-foot">
-          <span className="muted-note">{desktop ? '桌面版 1.0 · 本机工程' : '网页版 · 本机工程'}</span>
+          <span className="muted-note">{desktop ? '桌面版 1.9 β4 · 本机工程' : '网页版 · 本机工程'}</span>
         </div>
       </aside>
 
@@ -812,18 +837,19 @@ function App() {
               return <Icon size={15} />
             })()}
             <span>{workspace === 'chat' ? chat.folder?.name || '直接对话' : workspaceMeta[workspace].label}</span>
-            {workspace!=='chat'&&workspace!=='scene'&&<select className="project-picker" aria-label="当前项目" disabled={chat.busy} value={chat.currentWorkspace} onChange={e=>switchProject(e.target.value)}>
+            {workspace!=='chat'&&workspace!=='scene'&&workspace!=='refine'&&<select className="project-picker" aria-label="当前项目" disabled={chat.busy} value={chat.currentWorkspace} onChange={e=>switchProject(e.target.value)}>
               {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
             </select>}
             {workspace === 'chat' && <span className="thread-breadcrumb">{chat.sessions.find(s => s.id === chat.activeId)?.title || '新对话'}</span>}
           </div>
           <span className="spacer" />
-          {workspace === 'chat' ? <span className="agent-label"><Sparkles size={14} />{taskLabel}</span> :
+          {workspace === 'refine' ? <button className="files-toggle" onClick={()=>openWorkspace('chat')}>回到对话</button> : workspace === 'chat' ? <span className="agent-label"><Sparkles size={14} />{taskLabel}</span> :
             <button className={'text-button agent-launch' + (approval ? ' waiting' : '')}
               onClick={() => {production.show(false);if(workspace==='scene')openDirector();else setDrawer(!drawer)}}>
               <Sparkles size={14} />{taskLabel}
             </button>}
-          {(workspace==='chat'||department)&&<button className={'files-toggle'+(production.open?' is-on':'')} aria-expanded={production.open} onClick={()=>{setDrawer(false);production.show(!production.open);production.confirm(false)}}><ListChecks size={15}/>{department?department+'任务':'项目清单'} {production.rows.filter(r=>!department||department===r.kind).length||''}</button>}
+          {(workspace==='film'||workspace==='scene')&&<button className="files-toggle" onClick={()=>openWorkspace('chat')}><MessageSquare size={15}/>回到对话</button>}
+          {(workspace==='chat'||department)&&<button className={'files-toggle'+(production.open?' is-on':'')} aria-expanded={production.open} onClick={()=>{setDrawer(false);production.show(!production.open);production.confirm(false)}}><ListChecks size={15}/>{department?department+'任务':production.here?'协作中':'项目清单'} {production.rows.filter(r=>!department||department===r.kind).length||''}</button>}
           {workspace === 'chat' && <button className={'files-toggle' + (!production.open&&sceneOpen ? ' is-on' : '')} aria-expanded={!production.open&&sceneOpen} onClick={() => { setSceneOpen(production.open||!sceneOpen); production.show(false);production.confirm(false) }}>
             <Layers3 size={15} />{!production.open&&sceneOpen ? '收起场景' : '场景'}</button>}
           {workspace === 'scene' && (
@@ -882,7 +908,7 @@ function App() {
         {workspace === 'chat' ? (
           <div className="chat-page">
             <div className="chat-page-body">
-              <PlanChat {...chatProps} hideHistory />
+              <PlanChat key={JSON.stringify([chat.currentWorkspace,chat.activeId])} {...chatProps} hideHistory filmTools={{locked:!!production.active,shots:startDirector}}/>
               {production.open&&<Production key={chat.activeId||chat.currentWorkspace} p={production} go={goProduction}/>}
               {!production.open&&sceneOpen && (
                 <Suspense fallback={<aside className="workspace-panel scene-panel"><div className="scene-panel-empty"><b>正在加载场景…</b></div></aside>}>
@@ -892,10 +918,18 @@ function App() {
 
             </div>
           </div>
+        ) : workspace === 'refine' ? (
+          <section id="refinement-slot" aria-label="精修编辑区" style={{display:'grid',placeItems:'center',minHeight:0}}>正在载入精修…</section>
+        ) : workspace === 'characters' && desktop ? (
+          <section className="character"><div className="character-foot">
+            <span>使用本地 GLB 人物，或在精修中从视频提取动作。</span>
+            <button className="solid-button" onClick={()=>openWorkspace('refine')}>打开人物精修</button>
+            <button className="text-button" onClick={viewCharacterAssets}>查看人物资产</button>
+          </div></section>
         ) : workspace === 'characters' ? (
           <section className="character">
             <div className="character-frame-wrap">
-              <iframe key={charakuruProbe.retryKey} className="character-frame" src={charakuruUrl} title="角色工作室" onLoad={() => setCharacterPageLoaded(true)} onError={() => setCharacterPageLoaded(false)} />
+              <iframe key={`${charakuruProbe.retryKey}-${frameReload}`} className="character-frame" src={charakuruUrl==='/app/'?'/app/?workspace='+encodeURIComponent(chat.currentWorkspace):charakuruUrl} title="角色工作室" onLoad={() => setCharacterPageLoaded(true)} onError={() => setCharacterPageLoaded(false)} />
               {!charakuruProbe.online && (
                 <div className="iframe-reconnect" role="status">
                   <span className="reconnect-spinner" />
@@ -913,6 +947,10 @@ function App() {
               </span>
               <span className="muted-note">成品 VRM 已自动同步进资产库「人物模型」，可直接预览；导入 PlayCanvas 场景仍需手动处理。</span>
               <span className="spacer" />
+              <button className="text-button is-quiet" onClick={() => setFrameReload(n => n + 1)} title="重新加载角色工作室页面（只刷新页面，数据不丢）">
+                <RotateCcw size={14} />
+                刷新
+              </button>
               <button className="solid-button" onClick={viewCharacterAssets}>
                 <Layers3 size={14} />
                 去资产库看人物模型
@@ -922,9 +960,10 @@ function App() {
         ) : workspace === 'devices' ? null : workspace === 'assets' ? (
           <AssetLibrary onPlace={asset => void place(asset)} key={assetFocus} focus={assetFocus} />
         ) : workspace === 'film' ? (
-          <FilmStage />
+          <FilmStage key={chat.currentWorkspace} workspace={chat.currentWorkspace}/>
         ) : (
           <div className="scene">
+            {shotOpen&&liveScene.snapshot&&<ShotStudio onPlan={()=>{openWorkspace('chat');production.show(true)}} production={production} thread={chat.sessions.find(s=>s.id===chat.activeId)?.title||""} key={chat.currentWorkspace} snap={liveScene.snapshot} videos={production.videos} current={production.video} selected={docSelected} close={()=>setShotOpen(false)} refresh={liveScene.refresh}/>}
             <div className={'stage ' + (dockOpen ? '' : 'is-dock-closed')}>
               <section className="viewport">
                 <div className="viewport-head">
@@ -934,6 +973,7 @@ function App() {
                   <select className="project-picker tools" aria-label="场景工具" value={engineMode} onChange={e=>setEngineMode(e.target.value as EngineMode)}>
                     <option value="preview">工作台场景</option><option value="demo">示例车间</option><option value="playcanvas">PlayCanvas 编辑器</option>
                   </select>
+                  <button disabled={!liveScene.snapshot} onClick={()=>setShotOpen(true)} className="solid-button"><Sparkles size={15}/>自动制作与精修</button>
                   <span className="viewport-object">
                     <span className="obj-tag">OBJ</span>
                     {hasSceneDoc ? (selectedItem?.name || docSelected || '未选中物件') : objectLabels[selectedId]}
@@ -952,7 +992,7 @@ function App() {
                 </div>
 
                 <div className="viewport-body">
-                  {engineMode === 'playcanvas' ? (
+                  {shotOpen ? null : engineMode === 'playcanvas' ? (
                     <iframe key={playCanvasProbe.retryKey} ref={playCanvasFrameRef} className="playcanvas-frame" src={`${playCanvasUrl}${playCanvasUrl.includes('?') ? '&' : '?'}ui=focus`} title="PlayCanvas 开源编辑器" />
                   ) : hasSceneDoc && liveScene.snapshot ? (
                     <Suspense fallback={<div className="canvas-loading">正在加载工作台场景…</div>}>
@@ -1208,6 +1248,7 @@ function App() {
 
             <section className={'timeline ' + (timelineOpen ? 'is-open' : '')}>
               <div className="timeline-bar">
+                <button disabled={!liveScene.snapshot} className="text-button" onClick={()=>setShotOpen(true)}>编辑关键帧</button>
                 <button className="icon-button" onClick={togglePlaying} title={playing ? '暂停' : '播放'}>
                   {playing ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
                 </button>
@@ -1234,7 +1275,7 @@ function App() {
                   {plan ? (
                     <>
                       <p className="muted-note">
-                        轨道由已审核的方案 {plan.planId} r{plan.revision} 生成，只读。动作关键帧修改尚未接入；标为待核实的片段按方案保留遮挡、不补演。
+                        方案 {plan.planId} r{plan.revision} · 原始分镜只读。点击「精修与复刻」编辑项目动作和运镜。
                       </p>
                       <div className="track-rows">
                         {trackRows.map((row) => (
@@ -1299,7 +1340,7 @@ function App() {
           <span>{workspace === 'scene' ? (engineMode === 'playcanvas' ? 'PlayCanvas 开源编辑器' : hasSceneDoc ? '工作台场景 · 实时同步' : '示例车间') : workspaceMeta[workspace].status}</span>
           {workspace === 'chat' && <span className="status-workspace" title={chat.workspaceDir ?? '会话工作区'}>{chat.workspaceDir ? '工作区 ' + chat.workspaceDir : '直接对话 · 独立素材目录'}</span>}
           <span>{hasSceneDoc ? '当前场景 ' + sceneDocItems.length + ' 项' : '场景清单 ' + manifestInfo.assets + ' 项'}</span>
-          <span>{plan ? `已审核方案 ${plan.shots.length} 镜 / ${plan.actions.length} 动作 / ${plan.openQuestions.length} 待核实` : draftPlan ? '方案待人工审核' : '方案未载入'}</span>
+          {workspace!=='chat'&&(plan||draftPlan)&&<span>{plan ? `已审核方案 ${plan.shots.length} 镜 / ${plan.actions.length} 动作 / ${plan.openQuestions.length} 待核实` : '方案待人工审核'}</span>}
           <span className="spacer" />
           {storageError && <span className="state-error">{storageError}</span>}
           {saved && <span className="state-ok">本机状态已保存</span>}

@@ -88,6 +88,7 @@ async function credentials(): Promise<Credentials | null> {
 }
 
 async function callApi(c: Credentials, path: string, options: { body?: unknown; raw?: Buffer; contentType?: string } = {}) {
+  if (process.env.STARLIGHT_DISABLE_TRIPO === '1') throw new Error('本地版禁止 Tripo 上传和计费，请导入本地模型')
   const headers: Record<string, string> = { Authorization: `Bearer ${c.key}`, Accept: 'application/json' }
   let data: Buffer | undefined
   if (options.body !== undefined) {
@@ -262,3 +263,7 @@ export function createDeviceGateway(projectRoot: string) {
     },
   }
 }
+
+// 人物自动建模复用同一套 Tripo 账号与调用格式。
+export { credentials as getTripoCredentials, callApi as tripoCall, multipart as tripoMultipart }
+export { MODEL as deviceModel }

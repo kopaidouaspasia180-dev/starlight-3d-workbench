@@ -1,0 +1,43 @@
+#freePage{margin:0;border:0;padding:14px 18px 16px;height:calc(100vh - 64px);display:flex;flex-direction:column;gap:12px}
+.fb{display:flex;align-items:center;gap:7px;min-width:0}
+#freePage :is(button,select,input),.ink{font-size:13px;max-width:100%}
+#freePage :is(button,select),.ink{padding:7px 9px}
+#freePage .ink,.ink{background:#543bc1;color:white;border:1px solid #543bc1}
+.fd{display:grid;grid-template-columns:184px minmax(0,1fr) 266px;gap:10px;min-height:0;flex:1}
+.fd>div{border:1px solid #dfe1ee;border-radius:12px;background:white;padding:14px;overflow:auto}
+.fd .fc{display:flex;flex-direction:column;gap:12px;overflow:hidden;min-width:0}
+.fl>button,.fl>select,.fr>input,.fr>select{display:block;width:100%;margin:10px 0;text-align:left}
+#layers{border-top:1px solid #e6e6ec;padding-top:12px;margin-top:18px}
+#layers button{width:100%;text-align:left;border-color:transparent;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px}
+#freePage button[aria-pressed=true]{color:#4e35af;background:#eeebff;border-color:#ded7fb}
+#projects{max-width:180px!important}#titleEdit{width:150px}
+#surface{background:#20212c;min-height:0;flex:1;display:grid;place-items:center;overflow:hidden;border-radius:7px;position:relative}
+#surface canvas{position:absolute;touch-action:none}
+#empty{text-align:center;color:#fff;padding:18px}
+#empty h2{font-size:20px}
+#empty p{color:#d2d3dc;margin:12px auto 22px;font-size:14px}
+#timeline{height:34px;position:relative}
+#seekFrame{width:100%;margin:0;cursor:pointer}
+#marks{position:absolute;left:8px;right:8px;top:23px}
+#marks button{position:absolute;padding:0!important;transform:translateX(-50%) rotate(45deg);width:10px;height:10px;background:#7256cb;border:0;border-radius:2px}
+#fnote,#info,#ftime,.fd p{font-size:13px;color:#565870;line-height:1.55}
+#fnote{min-height:21px;overflow-wrap:anywhere;max-height:66px;overflow:auto}
+#fnote.bad{color:#ab2543}
+#props{margin-top:14px;border-top:1px solid #e7e6f0;padding-top:15px}
+#props>select,#props>input{width:100%;margin:8px 0 0}
+#props .fb{margin:8px 0}
+#axes{display:grid;grid-template-columns:40px repeat(3,minmax(0,1fr));align-items:center;gap:5px;font-size:12px;text-align:center;color:#55536d;margin:15px 0}
+#axes input{padding:6px 2px;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield}
+#axes input::-webkit-inner-spin-button{appearance:none}
+.fr label{grid-template-columns:54px minmax(0,1fr)}
+#busyDlg progress{display:block;margin:16px 0;width:100%}
+#freePage input[type=color]{padding:2px;width:46px;height:31px}
+@media(max-width:1130px){.fd{grid-template-columns:158px minmax(0,1fr) 239px;gap:7px}.fd>div{padding:9px}#freePage{padding:10px}#freePage :is(button,select){padding:6px}#titleEdit,#projects{width:111px}}
+#startBlank{color:#322762}
+#diagnosis{border-left:3px solid #bc7b32;padding-left:9px;color:#765026;background:#fff8ed}
+#capture{color:#5033aa}
+#life{font-size:12px;color:#595871}#life input{width:67px;text-align:center;padding:5px}
+#issues{position:absolute;left:8px;right:8px;top:19px}
+#issues button{position:absolute;height:6px;border:0;background:#c35c28;min-width:6px;padding:0!important}
+#marks{top:29px}
+#timeline{height:41px}

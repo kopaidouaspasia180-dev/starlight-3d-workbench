@@ -53,6 +53,7 @@ export default defineConfig({
         return stdout.trimEnd() || undefined
       },
       baseUrl: llmBaseUrl, apiKey: llmApiKey, model: llmModel, planFile: process.env.STARLIGHT_PLAN_FILE,
+      self: { base: 'http://127.0.0.1:5173', headers: {} },
     }),
   ],
   server: {

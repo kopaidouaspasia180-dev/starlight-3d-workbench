@@ -1,8 +1,8 @@
 {
   "name": "starlight-desktop-build",
   "private": true,
-  "version": "1.0.0",
-  "scripts": {"package": "node build.mjs"},
+  "version": "1.6.0-beta.2",
+  "scripts": {"package": "node build.mjs", "package:local": "node local/build.mjs"},
   "devDependencies": {
     "electron": "45.6.1",
     "electron-builder": "26.18.0",

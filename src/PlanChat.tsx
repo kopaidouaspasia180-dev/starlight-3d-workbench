@@ -1,3 +1,4 @@
+import {useFilmChat,type FilmTools} from './Autopilot'
 import {Brief} from './Brief'
 import { ConfirmAction, RunDetails } from './RunDetails'
 import { useEffect, useRef, useState } from 'react'
@@ -54,29 +55,34 @@ type ChatViewProps = Omit<PlanChatProps, 'onPlanProposed' | 'context' | 'mode' |
   openAsset: (id: string) => void
   openScene: () => void
   openPlan: () => void
+  filmTools?: FilmTools
   hideHistory?: boolean
 }
 
 export default function PlanChat({ chat, agentName="项目总指挥", compact, sceneOpen, examples, placeholder, plan, planSource, onApprove,
-  errors, approved, approvedRevision, openAsset, openScene, openPlan, hideHistory }: ChatViewProps) {
+  errors, approved, approvedRevision, openAsset, openScene, openPlan, hideHistory, filmTools }: ChatViewProps) {
   const { messages, sessions, activeId, draft, setDraft, attachments, setAttachments, sending, health,
-    requestError, setRequestError, openSession, startNewSession, deleteSession, addAttachment, reading, send,
+    requestError, setRequestError, openSession, startNewSession, deleteSession, addAttachment, reading,
     live, deciding, answer, cancel, taskId, applyLocal } = chat
+  const film=useFilmChat(chat,filmTools)
   const [historyOpen, setHistoryOpen] = useState(!compact && !hideHistory && sessions.length > 0)
   const fileRef = useRef<HTMLInputElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
-  }, [messages, live])
-  const empty = messages.length === 0
+  }, [messages, live, !!film.card, film.running])
+  const empty = messages.length === 0 && !film.card
   const [dragging, setDragging] = useState(false)
   const depth = useRef(0)
-  const blocked = reading || chat.failed || chat.busy || (!draft.trim() && !attachments.length)
+  const blocked = film.waiting || reading || chat.failed || chat.busy || (!draft.trim() && !attachments.length)
   useEffect(() => {
     if (!chat.busy && !compact) textareaRef.current?.focus()
   }, [activeId, chat.currentWorkspace, chat.busy, compact])
 
+  const sendNow=()=>{if(!blocked)film.send()}
+  const route=filmTools&&film.action!=='chat'
+  const caption=film.action==='confirm'?'核对方案':film.action==='adjust'?'应用修改':film.editMode?'更新文稿':'查看方案'
   return (
     <div className={(compact ? 'chat agent-compact' : 'chat') + (hideHistory ? ' is-session' : '')}>
       {!hideHistory && (
@@ -163,7 +169,8 @@ export default function PlanChat({ chat, agentName="项目总指挥", compact, s
         {empty ? (
           <div className="chat-hero">
             {!compact && <img className="home-mark" src="/starlight-mark-v3.png" alt="" />}
-            <h1>{compact ? agentName : chat.loading ? '正在载入对话…' : '今天要做哪条片子？'}</h1>
+            <h1>{compact ? agentName : chat.loading ? '正在载入对话…' : '今天想做什么视频？'}</h1>
+            {filmTools&&!chat.loading&&<p className="film-intro">拖入文稿或参考视频，说「做成全三维动画」。先看分镜，再开始制作。</p>}
             {compact && <div className="chat-suggestions">
               {(examples ?? suggestions).map(item => <button key={item} onClick={() => setDraft(item)} disabled={chat.busy}>{item}</button>)}
             </div>}
@@ -218,6 +225,7 @@ export default function PlanChat({ chat, agentName="项目总指挥", compact, s
                       live={Boolean(message.pending)} openAsset={openAsset} />
                     {message.pending && live?.approval && <ConfirmAction action={live.approval} sceneOpen={!!sceneOpen}
                       busy={deciding} onDecide={answer} openScene={openScene} />}
+                    {filmTools&&!message.pending&&!message.failed&&message.text?.length>=12&&!film.running&&<button className="text-button film-use" disabled={chat.busy||film.waiting||!!draft||!!attachments.length} onClick={()=>film.prepare(message.text,true,true)}>用这段回复做视频 <ArrowUp size={12}/></button>}
                     {message.localPatch && <button className="text-button" onClick={() => sceneOpen ? void applyLocal(message) : openScene()}>
                       {sceneOpen ? '应用本地补丁' : '去场景核对'}</button>}
                     {message.producedPlan && (
@@ -246,13 +254,14 @@ export default function PlanChat({ chat, agentName="项目总指挥", compact, s
                 )}
               </article>
             ))}
+            {film.card}
             <div ref={endRef} />
           </div>
         )}
       </div>
 
       <div className="chat-compose">
-        {!compact&&<Brief project={chat.currentWorkspace}/>}
+        {!compact&&<Brief project={chat.currentWorkspace} thread={chat.activeId??null}/>}
         {chat.sceneResult && chat.sceneResult.session === activeId && !sending && <div className="scene-receipt" role="status">
           <CircleCheck size={14} />场景已更新 · 共 {chat.sceneResult.count} 个物件
           {!sceneOpen && <button className="text-button" onClick={openScene}>查看场景</button>}
@@ -322,6 +331,10 @@ export default function PlanChat({ chat, agentName="项目总指挥", compact, s
         )}
 
         {chat.failed && <div className="chat-error">请移除上传失败的文件，再发送或重新添加。</div>}
+        {filmTools&&(route||film.chatOnly||film.editMode||film.sharesScript)&&<div className="film-mode">
+          <span>{film.editMode?'正在修改文稿':film.sharesScript?'将附上当前文稿，发给总指挥':film.chatOnly?'发送给总指挥':film.action==='adjust'?'将更新上面的方案':'只在本机检查，暂不制作'}</span>
+          {film.editMode?<button onClick={film.cancelEdit}>取消修改</button>:film.chatOnly?<button onClick={film.reset}>自动识别</button>:<button onClick={film.normal}>{film.sharesScript?'不附文稿':'仅发消息'}</button>}
+        </div>}
         <div className="compose-box">
           <textarea
             ref={textareaRef}
@@ -331,14 +344,14 @@ export default function PlanChat({ chat, agentName="项目总指挥", compact, s
               const files = Array.from(event.clipboardData.files)
               if (files.length) { event.preventDefault(); files.forEach(addAttachment) }
             }}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {setDraft(event.target.value);if(!event.target.value&&!attachments.length&&!film.editMode)film.reset()}}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
-                if (!blocked) void send(draft)
+                sendNow()
               }
             }}
-            placeholder={placeholder ?? composerHint}
+            placeholder={placeholder ?? (filmTools?(film.editMode?'在这里填写新的旁白稿…':film.pending?'继续修改，比如「改用当前场景，先做预演」':'说说你的需求，或拖入文稿、参考视频…'):composerHint)}
             rows={2}
           />
           <div className="compose-foot">
@@ -365,12 +378,13 @@ export default function PlanChat({ chat, agentName="项目总指挥", compact, s
                 {chat.workspaces.map(w => <option key={w.id} value={w.id} disabled={!w.available} title={w.path}>{w.name}</option>)}
               </select>
             </label>}
-            <span className="compose-status" title={health?.error || health?.model}>
+            {filmTools&&!route&&!film.running&&!film.chatOnly&&!film.sharesScript&&draft.trim().length>=4&&!/[？?]|怎么|如何|分析|请问|总结/.test(draft)&&!attachments.some(f=>f.result?.kind==='media')&&<button disabled={blocked} className="film-short" onClick={()=>film.prepare(draft,true)}>用作旁白</button>}
+            <span className="compose-status"  title={health?.error || health?.model}>
               <span className={'dot' + (health?.ok ? ' is-online' : '')} />
               {health?.ok ? health.model : health ? '模型未就绪' : '连接中…'}
             </span>
             <span className="spacer" />
-            {messages.length > 0 && (
+            {compact && messages.length > 0 && (
               <button className="text-button is-quiet" onClick={() => startNewSession(chat.direct ? undefined : chat.currentWorkspace)} disabled={chat.busy} title="开新对话，当前对话自动存进历史">
                 <RotateCcw size={14} />
                 新对话
@@ -378,17 +392,19 @@ export default function PlanChat({ chat, agentName="项目总指挥", compact, s
             )}
             {sending ? <button className="agent-stop" disabled={!taskId || deciding} onClick={() => void cancel()}>{chat.creatingSession ? '提交中…' : '停止'}</button> :
             <button
-              className="send-button"
-              onClick={() => void send(draft)}
+              className={'send-button'+(route?' film-send':'')}
+              onClick={sendNow}
               disabled={blocked}
-              aria-label="发送"
+              aria-label={route?caption:'发送'}
             >
-              <ArrowUp size={16} />
+              {route&&caption}<ArrowUp size={16} />
             </button>}
           </div>
         </div>
 
         {!compact && empty && <div className="quick-prompts">
+          {filmTools&&<button disabled={chat.busy||!!draft||!!attachments.length} onClick={()=>film.prepare('制作钢板吊装翻落事故视频，预演')}><Clapperboard size={15}/>钢板吊装 · 本地制作</button>}
+          {filmTools&&<button disabled={chat.busy} onClick={()=>fileRef.current?.click()}><FileText size={15}/>导入文稿或视频</button>}
           {starters.map((label, index) => {
             const Icon = starterIcons[index]
             return <button key={label} disabled={chat.busy} onClick={() => { setDraft(suggestions[index]); textareaRef.current?.focus() }}>
@@ -396,7 +412,7 @@ export default function PlanChat({ chat, agentName="项目总指挥", compact, s
             </button>
           })}
         </div>}
-        <p className="compose-hint">{health && !health.ok ? health.error : 'Enter 发送 · Shift + Enter 换行 · 附件保存在本机，解析时可能向模型发送关键帧'}
+        <p className="compose-hint">{!route&&health && !health.ok ? health.error : route?'Enter '+caption+' · Shift + Enter 换行':'Enter 发送 · Shift + Enter 换行 · 视频解析可能发送关键帧'}
           {planSource && <span className="compose-source">当前方案来源：{planSource}</span>}
         </p>
         </div>

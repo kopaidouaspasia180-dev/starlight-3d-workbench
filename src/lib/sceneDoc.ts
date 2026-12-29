@@ -28,6 +28,7 @@ export type SceneItem = {
 }
 
 export type SceneDoc = {
+  camera?: {position:Vec3;target:Vec3;fov:number}
   version: 1
   name: string
   items: SceneItem[]
@@ -102,6 +103,8 @@ export function normalizeSceneDoc(raw: unknown): { doc: SceneDoc; warnings: stri
   const warnings: string[] = []
   const source = Array.isArray(raw) ? { items: raw } : raw && typeof raw === 'object' ? raw as Record<string, unknown> : null
   if (!source) return { doc: { version: 1, name: '工作台场景', items: [] }, warnings: ['scene.json 不是有效对象'] }
+  const c=(source as Record<string,unknown>).camera as Partial<NonNullable<SceneDoc['camera']>>|undefined
+  const camera=c&&Array.isArray(c.position)&&Array.isArray(c.target)?{position:vec3(c.position,[6,6,11],-2000,2000),target:vec3(c.target,[0,1,0],-2000,2000),fov:num(c.fov,42,10,110)}:undefined
   const rawItems = Array.isArray(source.items) ? source.items : []
   if (!Array.isArray(source.items)) warnings.push('scene.json 缺少 items 数组')
   if (rawItems.length > MAX_ITEMS) warnings.push(`物件超过 ${MAX_ITEMS} 个，只显示前 ${MAX_ITEMS} 个`)
@@ -140,7 +143,7 @@ export function normalizeSceneDoc(raw: unknown): { doc: SceneDoc; warnings: stri
     items.push(item)
   })
   return {
-    doc: { version: 1, name: typeof source.name === 'string' && source.name.trim() ? source.name.trim().slice(0, 80) : '工作台场景', items },
+    doc: { version: 1, camera, name: typeof source.name === 'string' && source.name.trim() ? source.name.trim().slice(0, 80) : '工作台场景', items },
     warnings,
   }
 }

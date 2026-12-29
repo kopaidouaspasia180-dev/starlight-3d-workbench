@@ -76,7 +76,7 @@ function modelFiles(dir: string) {
     try {
       for (const entry of readdirSync(rel ? safeTarget(dir, rel) : dir, { withFileTypes: true })) {
         if (--remaining < 0) break
-        if (entry.name.startsWith('.') || ['node_modules','uploads','venv','__pycache__'].includes(entry.name)) continue
+        if (entry.name.startsWith('.') || ['node_modules','uploads','venv','__pycache__','镜头制作'].includes(entry.name)) continue
         const key = rel ? rel + '/' + entry.name : entry.name
         if (entry.isDirectory()) scan(key, depth + 1)
         if (!entry.isFile() || !/\.gl(?:b|tf)$/i.test(key)) continue
@@ -149,7 +149,7 @@ export function finishSceneTurn(turn: SceneTurn, answer: string) {
   return { changed: changed || wrote, count: doc.items.length, delta: doc.items.length - turn.count }
 }
 
-export function placeAsset(project: string, workspace: string, asset: string, task?: {name:string;position?:number[]}) {
+export function placeAsset(project: string, workspace: string, asset: string, task?: {name:string;position?:number[];camera?:SceneDoc['camera'];transforms?:{id:string;position:number[];rotation:number[];scale:number[]}[];replace?:string}) {
   const split = asset.indexOf(':')
   const kind = asset.slice(0, split)
   const name = asset.slice(split + 1)
@@ -166,7 +166,18 @@ export function placeAsset(project: string, workspace: string, asset: string, ta
   mkdirSync(dirname(file), { recursive: true })
   if (!lstatSync(file, { throwIfNoEntry: false })) copyFileSync(source, file, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
   if(task){
-    if(current.doc.items.some(i=>i.name===task.name))return
+    if(task.replace){
+      const index=items.findIndex(i=>i.id===task.replace&&i.name===task.name&&String(i.src).includes('-环境_'))
+      if(index<0)throw Error('重建目标已变化')
+      items.splice(index,1)
+    }else if(current.doc.items.some(i=>i.name===task.name))return
+    if(task.camera){
+      current.parsed={...(Array.isArray(current.parsed)?{version:1}:current.parsed),camera:task.camera}
+      for(const t of task.transforms??[]){
+        const obj=items.find(i=>i.id===t.id&&i.grounded===true)
+        if(obj)Object.assign(obj,{position:t.position,scale:t.scale,rotation:t.rotation})
+      }
+    }
     items.push({id:'job_'+randomUUID(),name:task.name,type:'model',src:rel,position:task.position??[current.doc.items.length*1.8,0,0],grounded:!task.position})
   }else appendModel(current.doc, items, rel, basename(name, extname(name)))
   save(current, items)
@@ -238,4 +249,14 @@ export function createSceneGateway(projectRoot: string) {
       })
     },
   }
+}
+
+// The editor and the Blender bridge share the same optimistic revision and atomic writer.
+export function commitShot(dir:string, revision:string, doc:SceneDoc){
+  const current=read(dir)
+  if(current.revision!==revision)throw Error('场景已更新，本轮结果未覆盖新版本')
+  const {warnings}=normalizeSceneDoc(doc)
+  if(warnings.length)throw Error(warnings[0])
+  current.parsed={...(Array.isArray(current.parsed)?{}:current.parsed),version:1,camera:doc.camera}
+  return save(current,doc.items)
 }

@@ -1,5 +1,5 @@
 import { compile } from '@earendil-works/pi-schema'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,6 +12,7 @@ import { createScultaGateway } from './sculta.js'
 import { createPiAgentGateway } from './pi-agent.js'
 import { createOpenCodeGateway } from './opencode.js'
 import { createSceneGateway } from './scene.js'
+import { createCharacterAuto } from './characterAuto.js'
 import { createVideoDigestGateway } from './video.js'
 import { transcribeMediaFile } from './audio.js'
 
@@ -70,6 +71,7 @@ export function workbenchGateways(projectRoot: string, resources: string, config
   model: string
   pickFolder?: () => Promise<string | undefined>
   planFile?: string
+  self?: { base?: string; headers?: Record<string, string> }
 }) {
   const { baseUrl: llmBaseUrl, apiKey: llmApiKey } = config
   const planDir = join(resources, 'plan')
@@ -85,6 +87,13 @@ export function workbenchGateways(projectRoot: string, resources: string, config
     const file = join(dir, safeName)
     try {
       await writeFile(file, data)
+      const helper=join(resources,'motion','studio')
+      if(name.toLowerCase().endsWith('.pdf')&&existsSync(helper)){
+        try{
+          const {stdout}=await runFile(helper,['pdf',file],{maxBuffer:8*1024*1024,timeout:180000})
+          if(stdout.trim())return {name,ok:true,chars:stdout.trim().length,kind:'pdf',text:stdout.trim().slice(0,ATTACH_TEXT_LIMIT),note:'本机 PDF 识别，最多 60 页',truncated:stdout.trim().length>ATTACH_TEXT_LIMIT}
+        }catch{/* fall through to the text layer */}
+      }
       const { stdout } = await runFile('python3', [extractorPath, file], { maxBuffer: 8 * 1024 * 1024 })
       const parsed = JSON.parse(stdout) as { ok?: boolean; kind?: string; text?: string; note?: string }
       let text = typeof parsed.text === 'string' ? parsed.text : ''
@@ -164,10 +173,10 @@ export function workbenchGateways(projectRoot: string, resources: string, config
               const headers: Record<string, string> = {}
               if (llmApiKey) headers.Authorization = `Bearer ${llmApiKey}`
               const upstream = await fetch(`${llmBaseUrl}/models`, { headers })
-              sendJson(response, 200, { ok: upstream.ok, model: '星尘flash' })
+              sendJson(response, 200, { ok: upstream.ok, model: config.model || '未配置' })
             } catch {
               // 原始报错和网关地址可能暴露上游信息，只回通用状态。
-              sendJson(response, 200, { ok: false, model: '星尘flash', error: '模型连接异常，请检查模型配置' })
+              sendJson(response, 200, { ok: false, model: config.model || '未配置', error: '模型连接异常，请检查模型配置' })
             }
           })()
         })
@@ -276,6 +285,7 @@ export function workbenchGateways(projectRoot: string, resources: string, config
     createPiAgentGateway(projectRoot, config, runPlanValidator, schemaPath),
     createOpenCodeGateway(projectRoot, resources, config),
     createSceneGateway(projectRoot),
+    createCharacterAuto(projectRoot, resources, (config as any).self),
     createVideoDigestGateway(),
     planChatGateway(), attachGateway(), createLibraryGateway(projectRoot), createDeviceGateway(projectRoot),
     createBlenderGateway(), createScultaGateway(), planGateway(),

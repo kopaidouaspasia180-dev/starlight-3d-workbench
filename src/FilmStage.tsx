@@ -1,3 +1,4 @@
+import {callShot,media} from './lib/shots'
 import { useEffect, useState } from 'react'
 import {
   Sparkles, CircleAlert, Film, Loader2, MonitorPlay } from 'lucide-react'
@@ -30,7 +31,19 @@ function normalizeStreamUrl(raw: string): { url: string; error: string } {
   }
 }
 
-export default function FilmStage() {
+export default function FilmStage({workspace}:{workspace:string}) {
+  const [clips,list]=useState<string[]>([])
+  const [clip,pick]=useState<string>()
+  useEffect(()=>{
+    let alive=true
+    const poll=()=>callShot(workspace,'status').then(d=>{
+      if(alive)list(d.state.outputs.filter((n:string)=>n.endsWith('.mp4')))
+    }).catch(()=>{})
+    void poll()
+    const timer=setInterval(poll,5000)
+    return ()=>{alive=false;clearInterval(timer)}
+  },[workspace])
+  const selected=clip??clips[0]
   const [info, setInfo] = useState<FilmInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [streamUrl, setStreamUrl] = useState(loadStreamUrl)
@@ -96,13 +109,13 @@ export default function FilmStage() {
       <div className="film-stage">
         <div className="film-head">
           <h2>
-            UE5 成片
+            项目成片
             <Sparkles className="head-sparkle" size={17} />
           </h2>
-          <p>成片文件在这里播；如果配了像素流地址，下面会直接嵌入编辑器实时画面。</p>
+          {clips.length>0&&<select className="project-picker" aria-label="选择项目成片" value={selected} onChange={e=>pick(e.target.value)}>{clips.map(n=><option value={n} key={n}>项目输出 · {new Date(Number(n.split('-')[0])).toLocaleString()}</option>)}<option value="">UE5 成片与像素流</option></select>}
         </div>
 
-        {streamUrl ? (
+        {selected?<div className="film-player"><video controls preload="metadata" src={media(workspace,selected)}/><p>{selected}</p></div>:streamUrl ? (
           <div className="film-player">
             <iframe className="film-stream" src={streamUrl} title="UE5 像素流实时画面" allow="autoplay; fullscreen; gamepad" />
             <p className="film-note">实时画面来自你配置的像素流地址；连不上时这里是空白，请检查像素流服务是否已启动。</p>

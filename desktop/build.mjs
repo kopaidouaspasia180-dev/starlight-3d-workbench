@@ -16,7 +16,7 @@ const dist = join(tools,'electron/dist')
 const electronVersion = readFileSync(join(dist,'version'),'utf8').trim()
 if (electronVersion !== '45.6.1') throw Error('Require Electron 45.6.1')
 const productName = '星际思维 3D 工作台'
-const version = require('./package.json').version
+const version = '1.9.0-beta.4'
 const out = resolve(process.argv[2] || join(here,'build-' + Date.now()))
 const code = join(out,'app')
 const runtime = join(out,'runtime')
@@ -25,7 +25,20 @@ const licenses = join(runtime,'licenses')
 if (existsSync(out)) throw Error('请选择新的打包目录')
 for (const dir of [code,licenses,join(runtime,'plan')]) mkdirSync(dir,{recursive:true})
 writeFileSync(join(code,'package.json'),JSON.stringify({name:'starlight3d',version,productName,main:'main.cjs',description:productName,author:'星际思维'}))
+cpSync(join(root,'motion'),join(runtime,'motion'),{recursive:true,filter:p=>!p.includes('__pycache__') && basename(p)!=='studio'})
+execFileSync('swiftc',['-target','arm64-apple-macosx14.0','-module-cache-path',join(out,'modules'),'-O',join(root,'motion/Pose.swift'),'-o',join(runtime,'motion/pose')])
+execFileSync('swiftc',['-target','arm64-apple-macosx14.0','-module-cache-path',join(out,'modules'),'-O',join(root,'motion/Studio.swift'),'-o',join(runtime,'motion/studio')])
 cpSync(join(here,'main.cjs'),join(code,'main.cjs'))
+const refine=process.env.STARLIGHT_REFINEMENT_DIR || join(out,'refine-stage')
+if(!process.env.STARLIGHT_REFINEMENT_DIR)execFileSync(process.execPath,[join(here,'local/build.mjs'),refine,'--resources-only'],{stdio:'inherit'})
+const embedded=join(code,'refine'),ui=join(runtime,'refine-ui')
+mkdirSync(embedded);mkdirSync(ui)
+for(const file of ['main.cjs','preload.cjs'])cpSync(join(here,'local',file),join(embedded,file))
+cpSync(join(refine,'app/engine.mjs'),join(embedded,'engine.mjs'))
+for(const file of ['workspace-preload.cjs','refinement.cjs','check-refinement.cjs'])cpSync(join(here,file),join(code,file))
+cpSync(join(refine,'motion'),join(runtime,'refine-motion'),{recursive:true})
+for(const file of ['studio.css','studio.js','motion.js','motion.css','free.css','mark.png','example.png'])cpSync(join(refine,'app',file),join(ui,file))
+writeFileSync(join(ui,'index.html'),readFileSync(join(refine,'app/index.html'),'utf8').replace('<img src="mark.png" alt=""><b>星际思维 3D 工作台</b>',''))
 // Pi eagerly imports shared classes via modules also used by lazy providers. Retain their initializers.
 const bundle = await esbuild.build({
   entryPoints:[join(here,'host.mjs')], absWorkingDir:root, platform:'node', target:'node24', bundle:true, format:'esm',
@@ -37,7 +50,7 @@ process.env.VITE_PLAYCANVAS_EDITOR_URL = 'http://127.0.0.1:3497/index.html'
 await buildWeb({root,envDir:false,publicDir:false,logLevel:'warn',build:{outDir:web,emptyOutDir:false}})
 for (const file of ['favicon.svg','starlight-mark-v3.png']) cpSync(join(root,'public',file),join(web,file))
 for (const file of ['validate_plan.py','extract_text.py','plan.schema.json']) cpSync(join(root,'plan',file),join(runtime,'plan',file))
-cpSync(join(root,'opensource/charakuru'),join(runtime,'charakuru'),{recursive:true,filter:p=>!basename(p).startsWith('.') && !p.endsWith('.bak')})
+// Customer bundles do not redistribute the third-party character toolkit.
 // OpenCode 会话框架：随应用附带本机 opencode 可执行文件（serve 子进程）。
 const opencodeBin = process.env.OPENCODE_BIN || join(root,'node_modules/@opencode/cli-darwin-arm64/bin/opencode')
 if (!existsSync(opencodeBin)) throw Error('缺少 OpenCode 可执行文件：' + opencodeBin)

@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' file: blob:; media-src file:; connect-src blob:">
+<title>星际思维 3D 工作台 · 本地制作</title><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="free.css"></head>
+<body><header><img src="mark.png" alt=""><b>星际思维 3D 工作台</b><nav id="modes"><button id="freeMode" aria-pressed="true">自由创作</button><button id="motionMode" aria-pressed="false">动作示例</button><button id="longMode" aria-pressed="false">长片示例</button></nav><div class="grow"></div>
+<button id="tools">环境检查</button><button id="folder">项目文件夹 ↗</button></header>
+<!--free-->
+<div id="motionPage" hidden>
+<div class="work">
+<div class="actBar"><h1>钢板吊装</h1><small>5 秒 · 30 帧/秒</small><div class="grow"></div>
+<button id="reference">对照原片</button><select id="angle" aria-label="观察角度"><option value="detail">人物近景</option><option value="side">斜侧检查</option><option value="main">成片机位</option></select><button id="recenter">还原视角</button></div>
+<div id="monitor"><div id="viewport">正在打开三维车间…</div><div id="compare" hidden><video id="source" muted playsinline></video><button id="fitReference">看完整原片</button></div></div>
+<div class="actBar transport"><button id="play" class="primary">播放</button><button id="back" aria-label="上一帧">上一帧</button><button id="next" aria-label="下一帧">下一帧</button>
+<output id="stamp"></output><div class="grow"></div>
+<button id="loop" aria-pressed="false">循环落地</button><select id="rate" aria-label="播放速度"><option value="1">正常速度</option><option value=".5">半速</option><option value=".25">四分之一速</option></select></div>
+<div id="track"><input id="scrub" type="range" min="0" max="149" step="1" aria-label="逐帧查看"><div id="pins"></div></div>
+<div id="beats" aria-label="动作节点"></div>
+</div>
+<div class="inspector">
+<div class="actBar"><h2>调整姿势</h2><div class="grow"></div><button id="undo">撤销</button><button id="redo">重做</button></div>
+<fieldset id="poseForm">
+<nav id="cast"></nav>
+<label>调整部位<select id="part"></select></label>
+<p id="dragHint">点人物选部位，拖动紫点调姿势。拖空白处转动视角，滚轮拉近。</p>
+<div id="degrees"></div>
+<label>影响范围<select id="span"><option value="5">前后各 5 帧</option><option value="10" selected>前后各 10 帧</option><option value="20">前后各 20 帧</option></select></label>
+<div class="actBar"><button id="clearPose">清除本处调整</button><button id="recommend">恢复推荐动作</button></div>
+</fieldset>
+<div class="sub"><label>已调位置<select id="places" aria-label="跳到调整位置"></select></label>
+<label>历史版本<select id="savedActs"></select></label><div id="autosave" role="status"></div></div>
+<div id="reviewBox">
+<h2>检查与导出</h2>
+<p id="actStatus" role="status">先看失衡和落地。检查通过后，可查看关键画面并导出无声样片。</p>
+<progress id="actProgress" max="100" hidden></progress>
+<div id="report"></div>
+<button id="review" class="primary">检查动作并试渲</button><button id="abortAct" hidden>停止本次制作</button>
+<button id="showProof" hidden>看关键画面</button>
+<button id="cutFilm" hidden>用原声合成 20.37 秒审片</button><button id="film" hidden>播放样片</button><button id="locate" hidden>打开输出目录</button>
+</div></div></div>
+<dialog id="reviewSheet"><div class="actBar"><h2>检查关键画面</h2><div class="grow"></div><button id="seeWide">看完整机位</button><button id="returnAct">返回调整</button></div><p>看手是否扶住钢板、支撑脚是否打滑，以及落地和侧滚是否自然。点画面回到对应帧。</p><div id="proofs"></div>
+<div class="actBar"><small>Blender · 720 × 640 · 5 秒无声样片</small><div class="grow"></div><button id="makeFilm" class="primary">确认画面并导出</button></div></dialog>
+<dialog id="screen"><div class="actBar"><h2>五秒样片</h2><button id="closeFilm">关闭</button></div><video playsinline controls id="player"></video></dialog>
+<main hidden><aside>
+<h1>钢板吊装 <small>安全教学短片</small></h1>
+<p>全三维 · 9∶16 · 21.24 秒 · 固定分镜与旁白</p>
+<fieldset id="controls">
+<section><h2>人物与设备</h2><div id="models"></div>
+<small>人物支持已绑定的 59 骨骼 GLB，设备支持静态 GLB。导入时保留原件。</small></section>
+<section><div class="line"><h2>局部微调</h2><button id="reset">重置当前项</button></div>
+<nav id="tabs"></nav>
+<div id="detailRow"><label>检查机位<select id="camera"></select></label><button id="quick">局部试渲</button></div>
+<div id="sliders"></div>
+<small id="hint"></small></section>
+<section><h2>导出设置</h2>
+<label>片头文字<input id="title" maxlength="23" placeholder="钢板翻落 · 三维模拟"></label>
+<label>渲染器<select id="renderer"><option value="cycles">Blender Cycles</option><option value="ue">UE 5.9 MRQ</option></select></label>
+<label>分辨率<select id="size"><option value="draft">预演 · 540 × 960</option><option value="hd">高清 · 1080 × 1920</option></select></label>
+<label>声音<select id="voice"><option value="auto">普通话与环境声</option><option value="none">仅环境声</option></select></label>
+</section></fieldset></aside>
+<article><div class="line"><h2 id="heading">画面预览</h2><div class="grow"></div><button id="compare" aria-pressed="false" hidden>与上一版对比</button><button id="reveal" hidden>定位文件 ↗</button></div>
+<div id="stage"><div class="sample"><span>内置示例</span><div><strong>先看人物和现场</strong><p>先点「试渲 12 帧」，完成后可选「复刻十不吊」。</p></div></div></div>
+<div id="pictures" hidden></div>
+<div class="line version"><select id="versions" aria-label="预览版本"><option>暂无历史版本</option></select><button id="remake" hidden>复刻十不吊</button><button id="post" hidden>改片头与声音</button><button id="restore" disabled>载入这版参数</button></div>
+<div class="info"><button id="recover" hidden>继续上次后期</button><span id="state" role="status">正在检查本机环境…</span><progress id="progress" max="100" value="0" hidden></progress></div>
+<footer><span id="saved"></span><div class="grow"></div><button id="stop" hidden>停止</button><button id="proof" disabled>试渲 12 帧</button><button id="render" class="primary" disabled>制作全片</button></footer>
+</article></main>
+<dialog id="replayDialog">
+<h2>复刻吊装「十不吊」</h2>
+<p>使用选中的试渲工程，按原片节奏制作现场和慢放。要带入左栏修改，请先重新试渲。</p>
+<p>选择原版 20.37 秒 MP4 后开始制作。将原片复制到本机工程，用于提取标题、标语、提示卡、账号片尾和原声。</p>
+<p>UE 5.9 · 720 × 1280 · 30 帧/秒</p>
+<div class="line"><button id="cancelReplay">取消</button><button id="pickReplay" class="primary">选择原片</button></div>
+</dialog>
+<dialog id="postDialog">
+<h2>改片头与声音</h2>
+<p id="postVersion"></p>
+<p>沿用这版人物、场景和分辨率。左栏的修改不会带入。合成完成后另存新版本，保留原片。</p>
+<label>片头文字<input id="postTitle" maxlength="23" placeholder="钢板翻落 · 三维模拟"></label>
+<label>声音<select id="postVoice"><option value="auto">普通话与环境声</option><option value="none">仅环境声</option></select></label>
+<div class="line"><button id="cancelPost">取消</button><button id="runPost" class="primary">合成新版本</button></div>
+</dialog>
+<dialog id="setup"><h2>本机制作环境</h2><p>选择本机已安装的应用或程序。UE 仅在选用该渲染器时需要。</p><div id="checks"></div><p id="path"></p><button id="close">完成</button></dialog>
+<script src="studio.js"></script><script src="motion.js"></script></body></html>

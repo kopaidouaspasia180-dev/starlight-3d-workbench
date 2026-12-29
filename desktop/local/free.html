@@ -1,0 +1,47 @@
+<section id="freePage">
+<div class="fb">
+<button id="importMovie" class="ink">导入视频</button><input type="file" id="movieFile" accept=".mp4,.mov,.m4v,.webm,.mkv,.avi" hidden>
+<button id="blank">新建空白</button><select id="projects" aria-label="切换项目"></select><input id="titleEdit" maxlength="100" aria-label="项目名称">
+<div class="grow"></div><button id="un">撤销</button><button id="re">重做</button><button id="where">文件夹 ↗</button><button class="ink" id="encode">导出视频</button>
+</div>
+<div class="fd">
+<div class="fl">
+<h2>场景</h2>
+<button id="loadModel">＋ 导入 GLB</button><input type="file" id="modelFile" accept=".glb" hidden>
+<button id="addPerson">＋ 人物</button>
+<button id="capture">提取人物动作</button>
+<select id="durationPose" aria-label="提取动作时长"><option value="3">向后 3 秒</option><option value="5">向后 5 秒</option><option value="10">向后 10 秒</option></select>
+<select id="shape" aria-label="添加形状"><option value="">＋ 基础形状</option><option value="box">方块</option><option value="ball">球体</option><option value="cylinder">圆柱</option></select>
+<button id="cut">点选视频前景</button><button id="patch">＋ 局部色片</button>
+<div id="layers"></div>
+</div>
+<div class="fc">
+<div class="fb"><div id="giz"><button data-mode="translate">移动</button><button data-mode="rotate">旋转</button><button data-mode="scale">缩放</button></div>
+<div class="grow"></div><select id="scope" aria-label="点选范围"><option value="root">选整体</option><option value="mesh">选零件</option><option value="bone">选关节</option></select>
+<button id="homeCam">正视</button></div>
+<div id="surface"><div id="empty"><h2>从一段视频或空白场景开始</h2><p>导入视频后可叠加模型，也可以只把它当作动作参考。</p><button id="startVideo" class="ink">选择本地视频</button> <button id="startBlank">创建空白场景</button></div></div>
+<div class="fb"><button id="fp" class="ink">播放</button><button id="fpPrev" aria-label="上一帧">‹</button><button id="fpNext" aria-label="下一帧">›</button><span id="ftime"></span><div class="grow"></div><button id="focusClip">只看这段</button><select id="fpspeed" aria-label="预览速度"><option value="1">正常</option><option value=".5">半速</option><option value=".25">四分之一速</option></select></div>
+<div id="timeline"><input type="range" min="0" value="0" step="1" id="seekFrame" aria-label="时间轴"><div id="issues"></div><div id="marks"></div></div>
+<div id="fnote" role="status">文件仅在本机处理。</div>
+</div>
+<div class="fr">
+<div class="fb"><h2>画面</h2><div class="grow"></div><input id="bgColor" type="color" aria-label="背景颜色"></div>
+<label>底图<select id="backdrop"><option value="video">原视频</option><option value="solid">纯色</option></select></label>
+<div id="info"></div>
+<div id="props" hidden>
+<div class="fb"><h2>当前选择</h2><div class="grow"></div><button id="hideItem">隐藏</button><button id="removeItem">移出</button></div>
+<input id="objName" aria-label="对象名称" maxlength="100">
+<select id="partsFree" aria-label="对象零件或骨骼"></select>
+<div class="fb"><input type="color" id="objColor" aria-label="对象颜色"><button id="noColor">原色</button><button id="copyItem">复制整体</button></div>
+<label id="clipBox">自带动作<select id="clip"></select></label>
+<label id="speedBox">速度<input type="number" min=".1" max="5" step=".1" id="clipSpeed"></label>
+<div id="axes"></div><div class="fb" id="life"><span>显示帧</span><input id="appear" aria-label="开始显示帧" type="number" min="0"><span>至</span><input id="leave" aria-label="结束显示帧" type="number" min="0"></div><p id="diagnosis" hidden></p>
+<div class="fb"><button id="keyframe" class="ink">记下姿势</button><button id="rmKey">删此关键帧</button></div>
+<p id="khint">先记下起始姿势，再拖到另一帧调整，工作台会补间。</p>
+</div><p id="fhelp">点画面中的模型选中，拖彩色轴调整。拖空白旋转镜头，滚轮拉近。导出使用当前机位。</p>
+</div>
+</div>
+</section>
+<dialog id="blankDlg"><h2>空白场景</h2><label>画幅<select id="aspect"><option value="wide">横屏 16∶9</option><option value="portrait">竖屏 9∶16</option><option value="square">方形 1∶1</option></select></label><label>秒数<input id="lengthSec" type="number" min="1" max="3600" value="10"></label><div class="fb"><button id="cancelBlank">取消</button><button id="makeBlank" class="ink">创建</button></div></dialog>
+<dialog id="rangeDlg"><h2>导出视频</h2><label>声音<select id="audioMode"><option value="source">保留原声</option><option value="voice">本地配音</option><option value="mute">无声</option></select></label><label>配音从选区开头播放，请提供覆盖选区的 M4A<input type="file" id="voiceFile" accept=".m4a"></label><p id="voiceLabel"></p><p id="spec"></p><label>开始帧<input type="number" id="firstFrame" min="0"></label><label>结束帧<input type="number" id="lastFrame" min="0"></label><div class="fb"><button id="cancelRange">取消</button><button id="makeRange" class="ink">开始导出</button></div></dialog>
+<dialog id="busyDlg"><h2 id="doing"></h2><progress id="encProg"></progress><button id="halt">停止</button></dialog>

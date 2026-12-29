@@ -2,8 +2,9 @@ import { createServer } from 'node:http'
 import { createReadStream } from 'node:fs'
 import { stat, readFile } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
+import { stopAutomaticJobs } from '../server/shot.ts'
 import { workbenchGateways } from '../server/gateways.js'
-import { createCharakuruMiddleware } from '../opensource/charakuru-embed.mjs'
+
 
 const mime = {
   html: 'text/html; charset=utf-8', js: 'text/javascript', mjs: 'text/javascript',
@@ -40,8 +41,9 @@ async function serve(root, editor, req, res) {
   createReadStream(absolute).on('error', () => res.destroy()).pipe(res)
 }
 
-export async function start({ resources, projectRoot, config, token }) {
+export async function start({ resources, projectRoot, config, token, diagnostic=false }) {
   if (!token) throw new Error('缺少桌面会话凭证')
+  process.env.STARLIGHT_DISABLE_TRIPO = '1'
   const routes = []
   const middlewares = {
     use(prefix, handle) {
@@ -92,10 +94,11 @@ export async function start({ resources, projectRoot, config, token }) {
       next()
     })
   }
-  const web = makeServer(5197, false)
-  const editor = makeServer(3497, true)
-  middlewares.use(createCharakuruMiddleware({ kitDir: join(resources, 'charakuru'), port: 5197 }))
-  for (const plugin of workbenchGateways(projectRoot, resources, config)) {
+  const port=diagnostic?25197:5197,editorPort=diagnostic?23497:3497
+  const web = makeServer(port, false)
+  const editor = makeServer(editorPort, true)
+
+  for (const plugin of workbenchGateways(projectRoot, resources, { ...config, self: { base: 'http://127.0.0.1:'+port, headers: { 'x-starlight-desktop': token } } })) {
     await plugin.configureServer({ middlewares, httpServer: web })
   }
   function listen(server, port) {
@@ -105,9 +108,10 @@ export async function start({ resources, projectRoot, config, token }) {
     })
   }
   function stop() {
+    stopAutomaticJobs()
     for (const s of [web, editor]) if (s.listening) { s.close(); s.closeAllConnections() }
   }
-  try { await listen(editor, 3497); await listen(web, 5197) }
+  try { await listen(editor, editorPort); await listen(web, port) }
   catch (e) { stop(); throw e }
   return stop
 }

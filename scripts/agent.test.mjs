@@ -20,6 +20,10 @@ before(async () => {
   }
   await symlink(await realpath('node_modules'), join(root, 'node_modules'))
   await mkdir(join(root, 'opensource'))
+  // The gateway imports the character asset reader even when the UI middleware is stubbed.
+  await cp(resolve('opensource/charakuru'),join(root,'opensource/charakuru'),{
+    recursive:true,filter:source=>!source.includes('/assets/')&&!source.includes('/docs/')&&!source.includes('/skills/'),
+  })
   await writeFile(join(root, 'opensource/charakuru-embed.mjs'), 'export const createCharakuruMiddleware=()=> (req,res,next)=>next()')
   server.listen(0,'127.0.0.1')
   await once(server,'listening')

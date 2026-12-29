@@ -46,3 +46,13 @@ opensource/charakuru/
 /工作区/
 /会话工作区/
 /.starlight-workspaces.local*
+
+# Local executables, diagnostics and build products
+/motion/studio
+__pycache__/
+*.pyc
+*.blend[0-9]
+*.app/
+*.dmg
+/desktop/build-*/
+/desktop/local/build-*/

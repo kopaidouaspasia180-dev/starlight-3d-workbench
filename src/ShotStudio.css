@@ -1,0 +1,54 @@
+.shot{position:fixed;inset:0;z-index:5000;background:#f7f7fc;color:#282743;display:grid;grid-template-rows:64px minmax(0,1fr);font-size:14px;line-height:1.55}
+.shot header,.shot nav,.shot label{display:flex;align-items:center;gap:9px}
+.shot header{padding:0 22px;background:white;border-bottom:1px solid #dfdeee}
+.shot header strong{max-width:16vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shot header span,.shot nav span{flex:1}
+.shot button,.shot select,.shot input:not([type=range],[type=checkbox],[type=color]){border:1px solid #dedeea;background:white;border-radius:9px;color:inherit;padding:7px 10px;font:inherit;min-width:0}
+.shot button{display:inline-flex;gap:5px;justify-content:center;align-items:center;cursor:pointer;white-space:nowrap}
+.shot button:hover:not(:disabled),.shot button[data-on=true]{background:#ece8ff;color:#5334bc;border-color:#c6bdf9}
+.shot button:disabled{opacity:.46;cursor:default}
+.shot input{accent-color:#7751e4}
+.shot input[type=number]{width:74px;font-variant-numeric:tabular-nums}
+.shot main{display:grid;grid-template-columns:minmax(0,1fr) 355px;min-height:0}
+.shot section{display:grid;grid-template-rows:52px minmax(0,1fr) 44px 98px;background:#19192b;color:#d5d6e9;min-height:0}
+.shot nav{padding:0 17px;font-size:13px}
+.shot nav button,.shot nav input[type=number]{background:#2e2d46;border-color:#45445c}
+.shot-view{position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#10101c}
+.shot-view .scene-canvas{width:100%;height:100%;display:grid;place-items:center}
+.shot-view img,.shot-view video{width:100%;height:100%;object-fit:contain}
+.shot-view.v1 img{width:50%;max-height:100%}
+.shot-view.v2 img+img,.shot-view.v3 img+img{position:absolute;inset:0}
+.shot-view.v3 img+img{mix-blend-mode:difference}
+.shot footer{border-top:1px solid #37364a;padding-top:9px}
+.shot-seek{position:relative;margin:8px 25px}
+.shot-seek input{width:100%;margin:0}
+.shot-seek button{position:absolute;top:19px;width:9px;height:9px;padding:0;border-radius:2px;transform:translateX(-50%) rotate(45deg);background:#bea6ff}
+.shot aside{background:white;padding:20px;overflow:auto}
+.shot aside h3{margin:0 0 16px;font-size:18px}
+.shot aside h4{margin:10px 0 2px;font-size:14px}
+.shot select{max-width:100%;width:100%}
+.shot fieldset{padding:0;margin:12px 0;border:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+.shot label{justify-content:space-between;white-space:nowrap;font-size:13px}
+.shot label:has(input[type=checkbox]){justify-content:flex-start}
+.shot label span{display:flex;gap:3px}
+.shot label span input[type=number]{padding:6px;width:72px}
+.shot label select{max-width:210px}
+.shot aside p,.shot small{margin:3px 0;font-size:12px;color:#73718b;overflow-wrap:anywhere;white-space:pre-line}
+.shot aside a{color:#5940b8;overflow-wrap:anywhere}
+.shot aside button{background:#f6f4ff;color:#533ab0}
+.shot-cuts{display:flex;flex-wrap:wrap;gap:5px;max-height:152px;overflow:auto}
+.shot-status{position:sticky;bottom:0;border:1px solid #dcd6fa;background:#f8f7ff;border-radius:12px;padding:12px;color:#4d398e;max-height:200px;overflow:auto;overflow-wrap:anywhere}
+@media(max-width:1080px){.shot header small,.shot header strong{display:none}.shot header{gap:4px}.shot main{grid-template-columns:minmax(0,1fr) 332px}.shot nav{gap:4px;padding:0 8px}.shot nav button{padding:5px}.shot aside{padding:12px}}
+.shot-mark{position:absolute;inset:0;cursor:crosshair;touch-action:none}
+.shot .auto-project{border-radius:12px;background:#f3f1fc;padding:14px;overflow-wrap:anywhere}
+.shot .auto-project b{font-size:15px}
+.shot .auto-project button{margin-top:8px;background:white;font-size:13px}
+.shot .shot-auto{background:#5740c5;color:white;border:0;font-weight:600;padding:13px}
+.shot .shot-auto:hover:not(:disabled){background:#4833b2;color:white}
+.shot .fine-title{margin-top:6px;font-size:15px;font-weight:650;padding-top:15px;border-top:1px solid #e7e5f2}
+.shot textarea{font:inherit;border:1px solid #dedeea;border-radius:9px;resize:vertical;padding:10px;min-height:68px;color:inherit}
+.shot .nudge{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.shot .nudge button{font-size:13px;padding:7px;background:white;color:#403c53}
+.shot .apply-one:not(:disabled){background:#5740c5;color:white}
+.shot summary{cursor:pointer;color:#5740c5}
+.shot .shot-status button{display:flex;width:100%;margin-top:6px}
